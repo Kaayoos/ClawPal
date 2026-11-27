@@ -27,6 +27,7 @@
 #include "buddy_audio_page.h"
 #include "buddy_printer_page.h"
 #include "buddy_printer_watch.h"
+#include "buddy_pins_page.h"
 #include "buddy_monitor_scene.h"
 #include "buddy_lyrics_view.h"
 #include "buddy_alert_scene.h"
@@ -108,7 +109,7 @@ static struct {
     lv_obj_t *dim_overlay, *about_page, *about_version;
     /* Cased looks: the frame around every surface and the rail along the bottom. */
     lv_obj_t *case_frame, *rail;
-    lv_obj_t *monitor_header, *monitor_title, *clock_page, *chooser, *weather_page, *shortcuts_page, *audio_page, *printer_page;
+    lv_obj_t *monitor_header, *monitor_title, *clock_page, *chooser, *weather_page, *shortcuts_page, *audio_page, *printer_page, *pins_page;
     lv_obj_t *home_page, *game_panel, *game_title, *game_fps, *game_status;
     lv_obj_t *clock_large, *clock_date, *clock_mascot;
     lv_obj_t *weather_row, *weather_icon, *weather_text, *weather_note;
@@ -161,6 +162,9 @@ static struct {
     bool claude_automatic, claude_seen_running, claude_launch_pending;
     /* The Printer app opens by itself while a print runs, like Media and the agents. */
     bool printer_automatic, printer_seen_active, printer_launch_pending;
+    /* Pins seen on this connection, by id; a later new one may open the Pins app. */
+    uint32_t pins_ids[8];
+    bool pins_seen;
     uint32_t music_command_tick, music_command_control_id;
     /* Slider gestures and the values shown until Spotify reports them back. */
     bool music_feedback_error, music_seeking, music_volume_dragging, music_seek_hold, music_volume_hold;
@@ -248,8 +252,10 @@ static void refresh_game(void);
 static void refresh_alert(void);
 static void hide_printer_alert(void);
 static bool printer_offered(void);
+static bool pins_offered(void);
 static bool printer_printing(void);
 static void refresh_printer_alert(buddy_print_alert_t alert, unsigned index);
+static void refresh_pins(const buddy_stats_t *stats);
 
 /* A PC that is connected and not locked or asleep. */
 static bool pc_live(void)
@@ -287,6 +293,7 @@ static const struct {
     { BUDDY_APP_SHORTCUTS, BT_SHORTCUTS, BT_YOUR_PC_AT_A_TAP, BUDDY_MASCOT_HAPPY },
     { BUDDY_APP_AUDIO, BT_AUDIO, BT_EVERY_APP_S_VOLUME, BUDDY_MASCOT_MUSIC },
     { BUDDY_APP_PRINTER, BT_PRINTER, BT_YOUR_PRINTS_AT_A_GLANCE, BUDDY_MASCOT_WORKING },
+    { BUDDY_APP_PINS, BT_PINS, BT_PINS_DESCRIPTION, BUDDY_MASCOT_HAPPY },
 };
 
 static buddy_text_key_t app_short_title(buddy_app_t app, buddy_text_key_t title)
@@ -435,6 +442,8 @@ static void refresh_display_power(void)
     bool show = shade != LV_OPA_TRANSP || shield;
     if (show == lv_obj_has_flag(ui.dim_overlay, LV_OBJ_FLAG_HIDDEN))
         visible(ui.dim_overlay, show);
+    /* The PC streams a live pin only while someone can see it. */
+    buddy_pins_page_set_visible(ui.active_app == BUDDY_APP_PINS && !ui.menu_open && !ui.screen_off);
 }
 
 static void wake_screen(lv_event_t *event)
@@ -584,6 +593,7 @@ static void refresh_app_cards(void)
     set_label_if_changed(ui.app_description[BUDDY_APP_SHORTCUTS], buddy_shortcuts_page_status());
     set_label_if_changed(ui.app_description[BUDDY_APP_AUDIO], buddy_audio_page_status());
     set_label_if_changed(ui.app_description[BUDDY_APP_PRINTER], buddy_printer_page_status());
+    set_label_if_changed(ui.app_description[BUDDY_APP_PINS], buddy_pins_page_status());
     const buddy_music_t *music = &ui.stats.music;
     set_label_if_changed(ui.app_description[BUDDY_APP_MUSIC], music_connected() && music->available ?
         (music->title[0] ? music->title : BT(BT_PLAYING)) : music_connected() && music->running ? BT(BT_NOT_PLAYING) : BT(BT_WAITING_FOR_SPOTIFY));
@@ -898,6 +908,7 @@ static void refresh_visibility(void)
     visible(ui.shortcuts_page, ui.active_app == BUDDY_APP_SHORTCUTS && !ui.menu_open);
     visible(ui.audio_page, ui.active_app == BUDDY_APP_AUDIO && !ui.menu_open);
     visible(ui.printer_page, ui.active_app == BUDDY_APP_PRINTER && !ui.menu_open);
+    visible(ui.pins_page, ui.active_app == BUDDY_APP_PINS && !ui.menu_open);
     visible(ui.clock_page, ui.active_app == BUDDY_APP_CLOCK && !ui.menu_open);
     if (ui.active_app != BUDDY_APP_CLOCK || ui.menu_open) {
         buddy_ui_motion_cancel(ui.clock_large);
@@ -950,12 +961,12 @@ static chooser_grid_t chooser_grid(void)
 static void chooser_layout(void)
 {
     static const buddy_app_t order[] = { BUDDY_APP_HOME, BUDDY_APP_MONITOR, BUDDY_APP_CLOCK, BUDDY_APP_MUSIC,
-        BUDDY_APP_TIMER, BUDDY_APP_CODEX, BUDDY_APP_WEATHER, BUDDY_APP_CLAUDE, BUDDY_APP_SHORTCUTS, BUDDY_APP_AUDIO, BUDDY_APP_PRINTER };
+        BUDDY_APP_TIMER, BUDDY_APP_CODEX, BUDDY_APP_WEATHER, BUDDY_APP_CLAUDE, BUDDY_APP_SHORTCUTS, BUDDY_APP_AUDIO, BUDDY_APP_PRINTER, BUDDY_APP_PINS };
     const chooser_grid_t grid = chooser_grid();
     unsigned position = 0;
     for (unsigned i = 0; i < sizeof(order) / sizeof(order[0]); ++i) {
         lv_obj_t *tile = ui.app_rows[order[i]];
-        bool shown = order[i] == BUDDY_APP_HOME || (app_enabled(order[i]) && (order[i] != BUDDY_APP_PRINTER || printer_offered())),
+        bool shown = order[i] == BUDDY_APP_HOME || (app_enabled(order[i]) && (order[i] != BUDDY_APP_PRINTER || printer_offered()) && (order[i] != BUDDY_APP_PINS || pins_offered())),
             selected = order[i] == ui.active_app;
         visible(tile, shown);
         lv_obj_set_style_border_color(tile, color(selected ? C_ACCENT : C_RULE), 0);
@@ -1049,7 +1060,7 @@ static void mascot_set_y(void *obj, int32_t value)
 
 static void animate_destination(void)
 {
-    lv_obj_t *objects[] = { ui.overview, ui.details, ui.empty, ui.music_page, ui.timer_page, ui.codex.page, ui.claude.page, ui.home_page, ui.weather_page, ui.shortcuts_page, ui.audio_page, ui.printer_page,
+    lv_obj_t *objects[] = { ui.overview, ui.details, ui.empty, ui.music_page, ui.timer_page, ui.codex.page, ui.claude.page, ui.home_page, ui.weather_page, ui.shortcuts_page, ui.audio_page, ui.printer_page, ui.pins_page,
         ui.codex.usage_body, ui.codex.tasks_body, ui.claude.usage_body, ui.claude.tasks_body,
         ui.clock_large, ui.clock_date };
     for (unsigned i = 0; i < sizeof(objects) / sizeof(objects[0]); ++i)
@@ -1062,7 +1073,7 @@ static void animate_destination(void)
         buddy_ui_motion_enter(ui.clock_large, 8, 200, 0);
         buddy_ui_motion_enter(ui.clock_date, 6, 180, 20);
     } else {
-        lv_obj_t *destination = ui.active_app == BUDDY_APP_WEATHER ? ui.weather_page : ui.active_app == BUDDY_APP_SHORTCUTS ? ui.shortcuts_page : ui.active_app == BUDDY_APP_AUDIO ? ui.audio_page : ui.active_app == BUDDY_APP_PRINTER ? ui.printer_page : ui.active_app == BUDDY_APP_HOME ? ui.home_page : ui.active_app == BUDDY_APP_MUSIC ? ui.music_page :
+        lv_obj_t *destination = ui.active_app == BUDDY_APP_WEATHER ? ui.weather_page : ui.active_app == BUDDY_APP_SHORTCUTS ? ui.shortcuts_page : ui.active_app == BUDDY_APP_AUDIO ? ui.audio_page : ui.active_app == BUDDY_APP_PRINTER ? ui.printer_page : ui.active_app == BUDDY_APP_PINS ? ui.pins_page : ui.active_app == BUDDY_APP_HOME ? ui.home_page : ui.active_app == BUDDY_APP_MUSIC ? ui.music_page :
             ui.active_app == BUDDY_APP_CODEX ? ui.codex.page :
             ui.active_app == BUDDY_APP_CLAUDE ? ui.claude.page :
             ui.active_app == BUDDY_APP_TIMER ? ui.timer_page : ui.details_visible ? ui.details :
@@ -1074,7 +1085,7 @@ static void animate_destination(void)
 static void begin_app_transition(void)
 {
     if (!buddy_theme.app_flourish) { ui.transition_active = false; return; }
-    if (ui.active_app == BUDDY_APP_HOME || ui.active_app == BUDDY_APP_WEATHER || ui.active_app == BUDDY_APP_SHORTCUTS || ui.active_app == BUDDY_APP_AUDIO || ui.active_app == BUDDY_APP_PRINTER) { ui.transition_active = false; return; }
+    if (ui.active_app == BUDDY_APP_HOME || ui.active_app == BUDDY_APP_WEATHER || ui.active_app == BUDDY_APP_SHORTCUTS || ui.active_app == BUDDY_APP_AUDIO || ui.active_app == BUDDY_APP_PRINTER || ui.active_app == BUDDY_APP_PINS) { ui.transition_active = false; return; }
     if (ui.active_app == BUDDY_APP_MUSIC || ui.active_app == BUDDY_APP_TIMER || ui.active_app == BUDDY_APP_CODEX || ui.active_app == BUDDY_APP_CLAUDE) {
         ui.transition_active = false;
         if (!ui.startup) update_large_frame(&buddy_mascot_frames[mascot_state()][0]);
@@ -1122,6 +1133,12 @@ static void activate_app(buddy_app_t app, bool automatic)
 static bool printer_offered(void)
 {
     return ui.have_stats && ui.stats.printers.present && ui.stats.printers.count > 0;
+}
+
+/* The PC has the Pins app: its tile shows even with nothing pinned, to explain the shortcut. */
+static bool pins_offered(void)
+{
+    return ui.have_stats && ui.stats.pins.present;
 }
 
 /* A print is being prepared, printed or is paused on some printer. */
@@ -2852,6 +2869,7 @@ static void create_app_surfaces(void)
     ui.shortcuts_page = buddy_shortcuts_page_create(ui.screen);
     ui.audio_page = buddy_audio_page_create(ui.screen);
     ui.printer_page = buddy_printer_page_create(ui.screen);
+    ui.pins_page = buddy_pins_page_create(ui.screen);
     create_music_page();
     create_timer_page();
     create_codex_page();
@@ -3212,6 +3230,7 @@ void buddy_ui_set_connection(buddy_connection_state_t state, const char *ssid,
     buddy_shortcuts_page_set_connected(state == BUDDY_PC_CONNECTED);
     buddy_audio_page_set_connected(state == BUDDY_PC_CONNECTED);
     buddy_printer_page_update(NULL, state == BUDDY_PC_CONNECTED && ui.have_stats);
+    if (state != BUDDY_PC_CONNECTED) { buddy_pins_page_update(NULL, false); memset(ui.pins_ids, 0, sizeof(ui.pins_ids)); ui.pins_seen = false; }
     if (state == BUDDY_PROVISIONING) hide_printer_alert();
     refresh_connection();
 }
@@ -3350,6 +3369,7 @@ void buddy_ui_update_stats(const buddy_stats_t *stats)
     refresh_music();
     refresh_codex(); refresh_claude();
     buddy_printer_page_update(&stats->printers, true);
+    refresh_pins(stats);
     if (away_changed) refresh_connection();
     maybe_auto_app();
     refresh_alert();
@@ -3755,6 +3775,32 @@ static void printer_alert_clicked(lv_event_t *event)
 
 /* A new alert replaces the one on screen; it leaves by a tap, or once its printer starts
  * another print or drops off the PC's list. Nothing here reaches the PC or the printer. */
+/* The Pins page follows telemetry. With auto-open on in the PC app, a pin the user has just made
+ * opens the app on it; pins already there when the PC connects never do. */
+static void refresh_pins(const buddy_stats_t *stats)
+{
+    buddy_pins_page_update(stats->pins.present ? &stats->pins : NULL, stats->pins.present);
+    if (!stats->pins.present) {
+        memset(ui.pins_ids, 0, sizeof(ui.pins_ids));
+        ui.pins_seen = false;
+        if (ui.active_app == BUDDY_APP_PINS) activate_app(BUDDY_APP_HOME, false);
+        return;
+    }
+    uint8_t fresh = 0;
+    for (unsigned i = 0; i < stats->pins.count; ++i) {
+        uint8_t id = stats->pins.items[i].id;
+        if (ui.pins_ids[id / 32] & (1U << (id % 32))) continue;
+        ui.pins_ids[id / 32] |= 1U << (id % 32);
+        fresh = id;
+    }
+    bool first = !ui.pins_seen;
+    ui.pins_seen = true;
+    if (first || !fresh || !stats->auto_open_pins || !app_enabled(BUDDY_APP_PINS) || ui.timer_running || ui.menu_open ||
+        ui.connection != BUDDY_PC_CONNECTED) return;
+    buddy_pins_page_show(fresh);
+    if (ui.active_app != BUDDY_APP_PINS) activate_app(BUDDY_APP_PINS, false);
+}
+
 static void refresh_printer_alert(buddy_print_alert_t alert, unsigned index)
 {
     const buddy_printers_t *printers = &ui.stats.printers;
@@ -3988,6 +4034,7 @@ void buddy_ui_set_music_control_callback(buddy_music_control_callback_t callback
     ui.music_control_callback = callback;
     buddy_shortcuts_page_set_sender(callback);
     buddy_audio_page_set_sender(callback);
+    buddy_pins_page_set_sender(callback);
     refresh_music();
 }
 

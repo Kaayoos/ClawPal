@@ -93,7 +93,8 @@ static bool get_uint64(const cJSON *object, const char *key, uint64_t *out)
 }
 
 /* Optional per-app choice: {"music":bool,"codex":bool,"claude":bool}, all three required when present,
- * plus an optional "printer":bool; without it the Printer app follows the other three. */
+ * plus an optional "printer":bool; without it the Printer app follows the other three. An optional
+ * "pins":bool opens the Pins app for a new pin; without it Pins never opens by itself. */
 static bool parse_auto_open(const cJSON *root, buddy_stats_t *stats)
 {
     const cJSON *value = cJSON_GetObjectItemCaseSensitive(root, "auto_open");
@@ -102,7 +103,10 @@ static bool parse_auto_open(const cJSON *root, buddy_stats_t *stats)
     const cJSON *codex = cJSON_GetObjectItemCaseSensitive(value, "codex");
     const cJSON *claude = cJSON_GetObjectItemCaseSensitive(value, "claude");
     const cJSON *printer = cJSON_GetObjectItemCaseSensitive(value, "printer");
-    if (!cJSON_IsObject(value) || !cJSON_IsBool(music) || !cJSON_IsBool(codex) || !cJSON_IsBool(claude) || (printer && !cJSON_IsBool(printer))) return false;
+    const cJSON *pins = cJSON_GetObjectItemCaseSensitive(value, "pins");
+    if (!cJSON_IsObject(value) || !cJSON_IsBool(music) || !cJSON_IsBool(codex) || !cJSON_IsBool(claude) || (printer && !cJSON_IsBool(printer)) ||
+        (pins && !cJSON_IsBool(pins))) return false;
+    stats->auto_open_pins = cJSON_IsTrue(pins);
     stats->auto_open_music = cJSON_IsTrue(music); stats->auto_open_codex = cJSON_IsTrue(codex); stats->auto_open_claude = cJSON_IsTrue(claude);
     stats->auto_open_apps = stats->auto_open_music || stats->auto_open_codex || stats->auto_open_claude;
     stats->auto_open_printer = printer ? cJSON_IsTrue(printer) : stats->auto_open_apps;
@@ -424,6 +428,39 @@ static bool parse_printers(const cJSON *root, buddy_printers_t *printers)
     return true;
 }
 
+/* Pins: what the user pinned on the PC, in their order. Names and states only; each picture
+ * comes over POST /pin. A state this firmware doesn't know reads as "ok", so a newer PC app can add states. */
+static bool parse_pins(const cJSON *root, buddy_pins_t *pins)
+{
+    static const char *const states[] = { "ok", "waiting", "paused", "closed", "blocked" };
+    _Static_assert(sizeof(states) / sizeof(states[0]) == BUDDY_PIN_STATE_COUNT, "a name for every pin state");
+    memset(pins, 0, sizeof(*pins));
+    const cJSON *value = cJSON_GetObjectItemCaseSensitive(root, "pins");
+    if (!value || cJSON_IsNull(value)) return true;
+    pins->present = true;
+    const cJSON *list = cJSON_GetObjectItemCaseSensitive(value, "items");
+    if (!cJSON_IsObject(value) || !cJSON_IsArray(list) || cJSON_GetArraySize(list) > BUDDY_PINS ||
+        !copy_json_string(value, "hotkey", pins->hotkey, sizeof(pins->hotkey))) return false;
+    uint32_t seen[8] = {0};
+    const cJSON *item;
+    cJSON_ArrayForEach(item, list) {
+        buddy_pin_t *p = &pins->items[pins->count];
+        uint32_t id;
+        const cJSON *state = cJSON_GetObjectItemCaseSensitive(item, "state");
+        if (!cJSON_IsObject(item) || !cJSON_IsNumber(cJSON_GetObjectItemCaseSensitive(item, "id")) ||
+            !get_optional_uint32(item, "id", 255, &id) || id == 0 || (seen[id / 32] & (1U << (id % 32))) ||
+            !get_optional_boolean(item, "live", &p->live) || (state && !cJSON_IsString(state)) ||
+            !copy_json_string(item, "name", p->name, sizeof(p->name)) || !p->name[0]) return false;
+        p->state = BUDDY_PIN_OK;
+        for (unsigned i = 0; state && i < BUDDY_PIN_STATE_COUNT; ++i)
+            if (strcmp(state->valuestring, states[i]) == 0) p->state = (uint8_t)i;
+        seen[id / 32] |= 1U << (id % 32);
+        p->id = (uint8_t)id;
+        ++pins->count;
+    }
+    return true;
+}
+
 bool buddy_telemetry_parse(const char *payload, size_t length, buddy_stats_t *stats)
 {
     if (!bounded_json(payload, length)) return false;
@@ -468,7 +505,7 @@ bool buddy_telemetry_parse(const char *payload, size_t length, buddy_stats_t *st
                  parse_music(root, &stats->music) &&
                  parse_codex(root, "codex", &stats->codex) && parse_codex(root, "claude", &stats->claude) && parse_game(root, &stats->game) &&
                  parse_shortcuts(root, &stats->shortcuts) && parse_mixer(root, &stats->mixer) &&
-                 parse_printers(root, &stats->printers);
+                 parse_printers(root, &stats->printers) && parse_pins(root, &stats->pins);
     if (valid) stats->timestamp_ms = (int64_t)timestamp;
     cJSON_Delete(root);
     return valid;

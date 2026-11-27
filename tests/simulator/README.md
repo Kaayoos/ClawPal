@@ -5,6 +5,10 @@ anonymous telemetry. It exercises all eight apps, scroll gestures, timer and mus
 buttons, the Apps footer and offline Clock fallback at 800x480, 480x480 and 320x240.
 `clawpal_sim <dir> <theme> - printer` runs the Printer app on its own: automatic opening, switching printers, the
 Apps tile, the paused, finished and failed alerts and the offline and empty states, with fictional printers.
+`clawpal_sim <dir> <theme> - pins` runs the Pins app on its own: the empty state, a snapshot, 1:1 viewing and
+panning, a live pin opening the app by itself, the waiting, paused, closed and blocked states, arrows and swipes,
+removing a pin and the offline state. Its pictures are fictional JPEGs in `pins/`, drawn by `make-pin-pictures.ps1`
+and decoded by the firmware's own decoder.
 It does not emulate the LCD, touch controller, power circuit or PSRAM hardware.
 `clawpal_sim <dir> <theme> - lyrics` runs the Media app's Lyrics view on its own (timing,
 seeks, pauses, plain and missing lyrics); `test-ui.ps1` writes its frames to `frames-lyrics`.

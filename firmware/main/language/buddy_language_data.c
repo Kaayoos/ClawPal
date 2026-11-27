@@ -277,6 +277,30 @@ static const char text_0_pc_monitor[] = "PC Monitor";
 static const char text_0_pc_monitor_short[] = "Monitor";
 static const char text_0_pc_offline[] = "PC offline";
 static const char text_0_pc_uptime[] = "PC uptime";
+static const char text_0_pin_blocked_body[] = "ClawPal never works around that. Pin another window or a part of the screen instead.";
+static const char text_0_pin_blocked_short[] = "Live · capture not allowed";
+static const char text_0_pin_blocked_title[] = "This app doesn't allow capture";
+static const char text_0_pin_closed[] = "Live · the window closed";
+static const char text_0_pin_closed_note[] = "Window closed · waiting for it to come back";
+static const char text_0_pin_keep[] = "Keep";
+static const char text_0_pin_live_badge[] = "LIVE";
+static const char text_0_pin_live_line[] = "Live";
+static const char text_0_pin_paused[] = "Live · paused while the window is minimized";
+static const char text_0_pin_paused_note[] = "Paused · the window is minimized";
+static const char text_0_pin_remove[] = "Remove";
+static const char text_0_pin_remove_body_s[] = "\"%s\" leaves the display, and your PC stops capturing it.";
+static const char text_0_pin_remove_title[] = "Remove this pin?";
+static const char text_0_pin_snapshot[] = "Snapshot";
+static const char text_0_pin_waiting[] = "Waiting for the picture";
+static const char text_0_pins[] = "Pins";
+static const char text_0_pins_count_u[] = "%u pinned";
+static const char text_0_pins_description[] = "Parts of your PC's screen, snapshot or live";
+static const char text_0_pins_empty_body_s[] = "On your PC, press %s and drag over any part of the screen. Then choose Snapshot or Live.";
+static const char text_0_pins_empty_body_tray[] = "On your PC, choose Pin to display in ClawPal's tray menu and drag over any part of the screen.";
+static const char text_0_pins_empty_title[] = "Nothing pinned yet";
+static const char text_0_pins_nothing[] = "Nothing pinned";
+static const char text_0_pins_offline_body[] = "Your pins come back when ClawPal on your PC reconnects.";
+static const char text_0_pins_offline_title[] = "Your PC is offline";
 static const char text_0_play[] = "Play";
 static const char text_0_play_pause[] = "Play/pause";
 static const char text_0_playback_returns_when_your_pc_reconnects[] = "Playback returns when your PC reconnects.";
@@ -763,6 +787,30 @@ static const char text_1_pc_monitor[] = "Monitor PC";
 static const char text_1_pc_monitor_short[] = "Monitor";
 static const char text_1_pc_offline[] = "PC offline";
 static const char text_1_pc_uptime[] = "Czas pracy PC";
+static const char text_1_pin_blocked_body[] = "ClawPal nigdy tego nie obchodzi. Przypnij zamiast tego inne okno lub fragment ekranu.";
+static const char text_1_pin_blocked_short[] = "Na żywo · przechwytywanie niedozwolone";
+static const char text_1_pin_blocked_title[] = "Ta aplikacja nie pozwala na przechwytywanie";
+static const char text_1_pin_closed[] = "Na żywo · okno zostało zamknięte";
+static const char text_1_pin_closed_note[] = "Okno zamknięte · czekam, aż wróci";
+static const char text_1_pin_keep[] = "Zostaw";
+static const char text_1_pin_live_badge[] = "NA ŻYWO";
+static const char text_1_pin_live_line[] = "Na żywo";
+static const char text_1_pin_paused[] = "Na żywo · wstrzymane, okno jest zminimalizowane";
+static const char text_1_pin_paused_note[] = "Wstrzymane · okno jest zminimalizowane";
+static const char text_1_pin_remove[] = "Usuń";
+static const char text_1_pin_remove_body_s[] = "\"%s\" zniknie z wyświetlacza, a komputer przestanie go przechwytywać.";
+static const char text_1_pin_remove_title[] = "Usunąć to przypięcie?";
+static const char text_1_pin_snapshot[] = "Zrzut";
+static const char text_1_pin_waiting[] = "Czekam na obraz";
+static const char text_1_pins[] = "Przypięte";
+static const char text_1_pins_count_u[] = "Przypięte: %u";
+static const char text_1_pins_description[] = "Fragmenty ekranu komputera, jako zrzut lub na żywo";
+static const char text_1_pins_empty_body_s[] = "Na komputerze naciśnij %s i przeciągnij po dowolnej części ekranu. Potem wybierz Zrzut albo Na żywo.";
+static const char text_1_pins_empty_body_tray[] = "Na komputerze wybierz Przypnij do wyświetlacza w menu ClawPal w zasobniku i przeciągnij po dowolnej części ekranu.";
+static const char text_1_pins_empty_title[] = "Nic jeszcze nie przypięto";
+static const char text_1_pins_nothing[] = "Nic nie przypięto";
+static const char text_1_pins_offline_body[] = "Przypięte wrócą, gdy ClawPal na komputerze znów się połączy.";
+static const char text_1_pins_offline_title[] = "Komputer jest offline";
 static const char text_1_play[] = "Odtwórz";
 static const char text_1_play_pause[] = "Odtwórz/pauza";
 static const char text_1_playback_returns_when_your_pc_reconnects[] = "Odtwarzanie wróci, gdy PC się połączy.";
@@ -1251,6 +1299,30 @@ const char *const buddy_language_texts[][BT_COUNT] = {
         text_0_pc_monitor_short,
         text_0_pc_offline,
         text_0_pc_uptime,
+        text_0_pin_blocked_body,
+        text_0_pin_blocked_short,
+        text_0_pin_blocked_title,
+        text_0_pin_closed,
+        text_0_pin_closed_note,
+        text_0_pin_keep,
+        text_0_pin_live_badge,
+        text_0_pin_live_line,
+        text_0_pin_paused,
+        text_0_pin_paused_note,
+        text_0_pin_remove,
+        text_0_pin_remove_body_s,
+        text_0_pin_remove_title,
+        text_0_pin_snapshot,
+        text_0_pin_waiting,
+        text_0_pins,
+        text_0_pins_count_u,
+        text_0_pins_description,
+        text_0_pins_empty_body_s,
+        text_0_pins_empty_body_tray,
+        text_0_pins_empty_title,
+        text_0_pins_nothing,
+        text_0_pins_offline_body,
+        text_0_pins_offline_title,
         text_0_play,
         text_0_play_pause,
         text_0_playback_returns_when_your_pc_reconnects,
@@ -1739,6 +1811,30 @@ const char *const buddy_language_texts[][BT_COUNT] = {
         text_1_pc_monitor_short,
         text_1_pc_offline,
         text_1_pc_uptime,
+        text_1_pin_blocked_body,
+        text_1_pin_blocked_short,
+        text_1_pin_blocked_title,
+        text_1_pin_closed,
+        text_1_pin_closed_note,
+        text_1_pin_keep,
+        text_1_pin_live_badge,
+        text_1_pin_live_line,
+        text_1_pin_paused,
+        text_1_pin_paused_note,
+        text_1_pin_remove,
+        text_1_pin_remove_body_s,
+        text_1_pin_remove_title,
+        text_1_pin_snapshot,
+        text_1_pin_waiting,
+        text_1_pins,
+        text_1_pins_count_u,
+        text_1_pins_description,
+        text_1_pins_empty_body_s,
+        text_1_pins_empty_body_tray,
+        text_1_pins_empty_title,
+        text_1_pins_nothing,
+        text_1_pins_offline_body,
+        text_1_pins_offline_title,
         text_1_play,
         text_1_play_pause,
         text_1_playback_returns_when_your_pc_reconnects,
