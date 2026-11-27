@@ -277,6 +277,22 @@ static const char text_0_pc_monitor[] = "PC Monitor";
 static const char text_0_pc_monitor_short[] = "Monitor";
 static const char text_0_pc_offline[] = "PC offline";
 static const char text_0_pc_uptime[] = "PC uptime";
+static const char text_0_pin_keep[] = "Keep";
+static const char text_0_pin_remove[] = "Remove";
+static const char text_0_pin_remove_body_s[] = "\"%s\" leaves the display and your PC.";
+static const char text_0_pin_remove_title[] = "Remove this pin?";
+static const char text_0_pins[] = "Pins";
+static const char text_0_pins_count_u[] = "%u pinned";
+static const char text_0_pins_description[] = "Parts of your PC's screen, pinned here";
+static const char text_0_pins_empty_body_s[] = "On your PC, press %s and drag over any part of the screen. It appears here at once.";
+static const char text_0_pins_empty_body_tray[] = "On your PC, choose Pin to display in ClawPal's tray menu and drag over any part of the screen. It appears here at once.";
+static const char text_0_pins_empty_title[] = "Nothing pinned yet";
+static const char text_0_pins_nothing[] = "Nothing pinned";
+static const char text_0_pins_offline_body[] = "Your pins come back when ClawPal on your PC reconnects.";
+static const char text_0_pins_offline_title[] = "Your PC is offline";
+static const char text_0_pins_remove_all[] = "Remove all";
+static const char text_0_pins_remove_all_body_u[] = "All %u pins leave the display and your PC.";
+static const char text_0_pins_remove_all_title[] = "Remove all pins?";
 static const char text_0_play[] = "Play";
 static const char text_0_play_pause[] = "Play/pause";
 static const char text_0_playback_returns_when_your_pc_reconnects[] = "Playback returns when your PC reconnects.";
@@ -763,6 +779,22 @@ static const char text_1_pc_monitor[] = "Monitor PC";
 static const char text_1_pc_monitor_short[] = "Monitor";
 static const char text_1_pc_offline[] = "PC offline";
 static const char text_1_pc_uptime[] = "Czas pracy PC";
+static const char text_1_pin_keep[] = "Zostaw";
+static const char text_1_pin_remove[] = "Usuń";
+static const char text_1_pin_remove_body_s[] = "\"%s\" zniknie z wyświetlacza i z komputera.";
+static const char text_1_pin_remove_title[] = "Usunąć to przypięcie?";
+static const char text_1_pins[] = "Przypięte";
+static const char text_1_pins_count_u[] = "Przypięte: %u";
+static const char text_1_pins_description[] = "Fragmenty ekranu komputera, przypięte tutaj";
+static const char text_1_pins_empty_body_s[] = "Na komputerze naciśnij %s i przeciągnij po dowolnej części ekranu. Od razu pojawi się tutaj.";
+static const char text_1_pins_empty_body_tray[] = "Na komputerze wybierz Przypnij do wyświetlacza w menu ClawPal w zasobniku i przeciągnij po dowolnej części ekranu. Od razu pojawi się tutaj.";
+static const char text_1_pins_empty_title[] = "Nic jeszcze nie przypięto";
+static const char text_1_pins_nothing[] = "Nic nie przypięto";
+static const char text_1_pins_offline_body[] = "Przypięte wrócą, gdy ClawPal na komputerze znów się połączy.";
+static const char text_1_pins_offline_title[] = "Komputer jest offline";
+static const char text_1_pins_remove_all[] = "Usuń wszystkie";
+static const char text_1_pins_remove_all_body_u[] = "Wszystkie przypięcia (%u) znikną z wyświetlacza i z komputera.";
+static const char text_1_pins_remove_all_title[] = "Usunąć wszystkie przypięcia?";
 static const char text_1_play[] = "Odtwórz";
 static const char text_1_play_pause[] = "Odtwórz/pauza";
 static const char text_1_playback_returns_when_your_pc_reconnects[] = "Odtwarzanie wróci, gdy PC się połączy.";
@@ -1251,6 +1283,22 @@ const char *const buddy_language_texts[][BT_COUNT] = {
         text_0_pc_monitor_short,
         text_0_pc_offline,
         text_0_pc_uptime,
+        text_0_pin_keep,
+        text_0_pin_remove,
+        text_0_pin_remove_body_s,
+        text_0_pin_remove_title,
+        text_0_pins,
+        text_0_pins_count_u,
+        text_0_pins_description,
+        text_0_pins_empty_body_s,
+        text_0_pins_empty_body_tray,
+        text_0_pins_empty_title,
+        text_0_pins_nothing,
+        text_0_pins_offline_body,
+        text_0_pins_offline_title,
+        text_0_pins_remove_all,
+        text_0_pins_remove_all_body_u,
+        text_0_pins_remove_all_title,
         text_0_play,
         text_0_play_pause,
         text_0_playback_returns_when_your_pc_reconnects,
@@ -1739,6 +1787,22 @@ const char *const buddy_language_texts[][BT_COUNT] = {
         text_1_pc_monitor_short,
         text_1_pc_offline,
         text_1_pc_uptime,
+        text_1_pin_keep,
+        text_1_pin_remove,
+        text_1_pin_remove_body_s,
+        text_1_pin_remove_title,
+        text_1_pins,
+        text_1_pins_count_u,
+        text_1_pins_description,
+        text_1_pins_empty_body_s,
+        text_1_pins_empty_body_tray,
+        text_1_pins_empty_title,
+        text_1_pins_nothing,
+        text_1_pins_offline_body,
+        text_1_pins_offline_title,
+        text_1_pins_remove_all,
+        text_1_pins_remove_all_body_u,
+        text_1_pins_remove_all_title,
         text_1_play,
         text_1_play_pause,
         text_1_playback_returns_when_your_pc_reconnects,

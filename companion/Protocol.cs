@@ -80,18 +80,22 @@ public static class Protocol
             if (fields.Count != (valued ? 5 : 4) || root.GetProperty("type").GetString() != "buddy.control" ||
                 root.GetProperty("v").GetInt32() != 1 || !root.GetProperty("id").TryGetInt32(out var id) || id <= 0) return null;
             var action = root.GetProperty("action").GetString();
-            // Seek (seconds), volume (percent), focus (app ID), shortcut (deck and tile) and the mixer
-            // actions (channel and level, or channel and mute) carry a value; toggles never do.
-            if (valued != (action is "seek" or "volume" or "focus" or "shortcut" or "mixer_volume" or "mixer_mute")) return null;
+            // Seek (seconds), volume (percent), focus (app ID), shortcut (deck and tile), the mixer
+            // actions (channel and level, or channel and mute) and pin_remove (pin ID) carry a value;
+            // toggles and pin_clear never do.
+            if (valued != (action is "seek" or "volume" or "focus" or "shortcut" or "mixer_volume" or "mixer_mute" or "pin_remove")) return null;
             int value = 0;
             if (valued && (!root.GetProperty("value").TryGetInt32(out value) || value < 0 ||
                 value > (action == "volume" ? 100 : action == "shortcut" ? ShortcutValue(ShortcutMaxRev, ShortcutSlots - 1) :
                     action == "mixer_volume" ? MixerContract.VolumeValue(MixerContract.MaxId, 100) :
-                    action == "mixer_mute" ? MixerContract.MuteValue(MixerContract.MaxId, true) : 604800))) return null;
+                    action == "mixer_mute" ? MixerContract.MuteValue(MixerContract.MaxId, true) :
+                    action == "pin_remove" ? 255 : 604800))) return null;
             if (action == "focus" && value is not (CodexApp or ClaudeApp)) return null;
             if (action == "shortcut" && (ShortcutTarget(value).Rev < 1 || ShortcutTarget(value).Slot >= ShortcutSlots)) return null;
             if (action == "mixer_volume" && !MixerContract.ValidVolume(value)) return null;
-            return action is "play_pause" or "next" or "previous" or "shuffle" or "repeat" or "mute" or "seek" or "volume" or "focus" or "shortcut" or "mixer_volume" or "mixer_mute" ?
+            // pin_remove names one pin; pin_clear removes them all.
+            if (action == "pin_remove" && !PinContract.ValidRemove(value)) return null;
+            return action is "play_pause" or "next" or "previous" or "shuffle" or "repeat" or "mute" or "seek" or "volume" or "focus" or "shortcut" or "mixer_volume" or "mixer_mute" or "pin_remove" or "pin_clear" ?
                 new DeviceControl(id, action, value) : null;
         }
         catch (Exception error) when (error is JsonException or InvalidOperationException or KeyNotFoundException or FormatException or OverflowException) { return null; }
@@ -170,11 +174,16 @@ public sealed record PcStats(string Type, int V, long Seq, string Hostname, long
     // The Printer app's 3D printers (PrinterContract.cs); omitted while that app is off.
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PrinterStats? Printer = null,
     // Which apps open themselves on the display; auto_open_apps says whether any does, for older firmware.
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AutoOpenChoice? AutoOpen = null);
-/* The apps that open on the display when they start on the PC, one choice each. */
-public sealed record AutoOpenChoice(bool Music, bool Codex, bool Claude, bool Printer = true)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AutoOpenChoice? AutoOpen = null,
+    // Screen Pin's pins (ScreenPinContract.cs); omitted while the Pins app is off.
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PinStats? Pins = null);
+/* The apps that open on the display when they start on the PC, one choice each. Pins open for a
+   pin the user has just made; that choice is on unless switched off. */
+public sealed record AutoOpenChoice(bool Music, bool Codex, bool Claude, bool Printer = true, bool Pins = true)
 {
     public static AutoOpenChoice All(bool on) => new(on, on, on, on);
+    // Older firmware reads only auto_open_apps and opens every app on it, so a new pin, which only
+    // the Pins app understands, never turns it on.
     [JsonIgnore] public bool Any => Music || Codex || Claude || Printer;
 }
 // The Audio app's channels: output first, then apps and Windows' sounds, then the microphone.

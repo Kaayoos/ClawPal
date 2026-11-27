@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Diagnostics;
 using System.Text.Json;
 using Microsoft.Win32;
@@ -25,6 +26,9 @@ internal static class Program
                 using var form = new SetupForm(previewConfig, previewConnection, true);
                 form.RenderPreviews(previewPath); return 0;
             }
+            // Screen Pin diagnostics: the overlay's looks drawn to PNGs, and what the paired display shows now.
+            if (Value(args, "--render-pin-overlay") is { } overlayPath) { L.SetLanguage(Value(args,"--language")); ApplicationConfiguration.Initialize(); PinOverlay.RenderPreviews(overlayPath); return 0; }
+            if (Value(args, "--display-snapshot") is { } snapshotPath) return DisplaySnapshot.Save(snapshotPath);
             var version = typeof(Program).Assembly.GetName().Version?.ToString(3) ?? L.Text("unknown");
             Log.Write($"Launch version={version} path={Environment.ProcessPath} data={Configuration.DirectoryPath} origin={StartupContract.Origin(args)}.");
             if (args.Contains("--uninstall")) {
@@ -228,6 +232,10 @@ internal sealed class TrayContext : ApplicationContext
     private readonly EventWaitHandle showSignal = new(false, EventResetMode.AutoReset, @"Local\ClawPal.Show");
     private readonly EventWaitHandle exitSignal = new(false, EventResetMode.AutoReset, Uninstaller.ExitSignal);
     private bool locked;
+    // Screen Pin: the shortcut, the tray's own entry and the overlay while it is open.
+    private readonly GlobalHotkey pinHotkey = new();
+    private readonly ToolStripMenuItem pinItem, clearPinsItem;
+    private PinOverlay? overlay;
     public TrayContext(Configuration config, bool show)
     {
         this.config = config;
@@ -238,7 +246,14 @@ internal sealed class TrayContext : ApplicationContext
         status = new ToolStripMenuItem(L.Text("clawpal_starting")) { Enabled = false };
         menu.Items.Add(L.Text("open_clawpal"), null, (_, _) => ShowSetup());
         menu.Items.Add(status);
-        menu.Opening+=(_,_)=>{foreach(ToolStripItem item in menu.Items)item.Text=L.Retranslate(item.Text??"");};
+        pinItem = new ToolStripMenuItem(L.Text("pin_to_display"), null, (_, _) => StartPin());
+        clearPinsItem = new ToolStripMenuItem(L.Text("remove_all_pins"), null, (_, _) => connection.Pins.Clear());
+        menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add(pinItem);
+        menu.Items.Add(clearPinsItem);
+        menu.Opening+=(_,_)=>{foreach(ToolStripItem item in menu.Items)item.Text=L.Retranslate(item.Text??"");
+            bool pins=config.DisplaySettings?.Enabled(11)!=false;pinItem.Visible=pins;clearPinsItem.Visible=pins;clearPinsItem.Enabled=connection.Pins.Count>0;
+            pinItem.ShortcutKeyDisplayString=pinHotkey.Registered?config.PinShortcut.Text():null;};
         var version = typeof(TrayContext).Assembly.GetName().Version?.ToString(3) ?? L.Text("unknown");
         menu.Items.Add(new ToolStripMenuItem(L.Text("companion_version_value", version)) { Enabled = false });
         menu.Items.Add(new ToolStripSeparator());
@@ -258,6 +273,8 @@ internal sealed class TrayContext : ApplicationContext
         // The uninstaller asks this app to exit; it never interrupts a display being written.
         refresh.Tick += (_, _) => { if (exitSignal.WaitOne(0) && setup?.Busy != true && !connection.Updates.Busy) ExitThread(); };
         refresh.Start();
+        pinHotkey.Pressed += StartPin;
+        ApplyPinShortcut();
         SystemEvents.SessionSwitch += SessionSwitched;
         SystemEvents.PowerModeChanged += PowerModeChanged;
         if (Configuration.Recovered) icon.ShowBalloonTip(8000, L.Text("settings_damaged_title"), L.Text("settings_damaged_body"), ToolTipIcon.Warning);
@@ -280,10 +297,52 @@ internal sealed class TrayContext : ApplicationContext
         if (e.Mode == PowerModes.Suspend) { connection.SetAway(true); connection.WaitAwaySent(TimeSpan.FromSeconds(1.5)); }
         else if (e.Mode == PowerModes.Resume) connection.SetAway(locked);
     }
+    // Registers the shortcut chosen in Settings; called again whenever Settings saves.
+    internal void ApplyPinShortcut()
+    {
+        var shortcut = config.PinShortcut;
+        bool registered = pinHotkey.Register(shortcut) && !shortcut.IsNone;
+        connection.Pins.Hotkey = registered ? shortcut.Text() : "";
+        connection.Pins.HotkeyTaken = !registered && !shortcut.IsNone;
+        connection.ShortcutsChanged();
+    }
+    internal bool PinShortcutRegistered => pinHotkey.Registered;
+
+    // Opens the selection overlay over every monitor; a second press while it is open does nothing.
+    private void StartPin()
+    {
+        if (overlay is { IsDisposed: false } || config.DisplaySettings?.Enabled(11) == false) return;
+        try { overlay = PinOverlay.Open(); }
+        catch (Exception error) when (error is System.ComponentModel.Win32Exception or ExternalException or ArgumentException or OutOfMemoryException)
+        {
+            Log.Write("Pin overlay failed: " + error.GetType().Name);
+            overlay = null;
+        }
+        if (overlay is null) return;
+        overlay.Chosen += choice =>
+        {
+            using (choice.Picture)
+            {
+                try
+                {
+                    // It goes to the display straight away; the toast says so, or that it waits for the display.
+                    connection.Pins.Add(choice.Picture, choice.Window);
+                    PinToast.Show(choice.Selection, connection.IsConnected);
+                }
+                catch (Exception error) when (error is InvalidOperationException or ExternalException or ArgumentException or System.ComponentModel.Win32Exception)
+                {
+                    Log.Write("Pin could not be made: " + error.GetType().Name);
+                    icon.ShowBalloonTip(4000, L.Text("pin_to_display"), L.Text("pin_failed"), ToolTipIcon.Warning);
+                }
+            }
+        };
+        overlay.FormClosed += (_, _) => overlay = null;
+    }
+
     private void ShowSetup() {
         if(setup?.Busy==true) { setup.Show();setup.Activate();return; }
         if(StartupContract.ShouldShowSettings(config.SetupComplete,config.Token.Length==64)) {
-            if(settings is null || settings.IsDisposed) { settings=new SettingsForm(config,connection);settings.OpenInstaller+=ShowInstaller; }
+            if(settings is null || settings.IsDisposed) { settings=new SettingsForm(config,connection);settings.OpenInstaller+=ShowInstaller;settings.PinShortcutChanged+=()=>{ApplyPinShortcut();return pinHotkey.Registered;}; }
             settings.Show();settings.WindowState=FormWindowState.Normal;settings.Activate();
         } else ShowInstaller();
     }
@@ -295,7 +354,7 @@ internal sealed class TrayContext : ApplicationContext
     protected override void ExitThreadCore() { connection.Dispose(); icon.Visible = false; base.ExitThreadCore(); }
     protected override void Dispose(bool disposing)
     {
-        if (disposing) { SystemEvents.SessionSwitch -= SessionSwitched; SystemEvents.PowerModeChanged -= PowerModeChanged; refresh.Dispose(); showSignal.Dispose(); exitSignal.Dispose(); setup?.Dispose(); settings?.Dispose(); connection.Dispose(); icon.Visible = false; icon.ContextMenuStrip?.Dispose(); icon.Dispose(); artwork.Dispose(); }
+        if (disposing) { pinHotkey.Dispose(); overlay?.Dispose(); SystemEvents.SessionSwitch -= SessionSwitched; SystemEvents.PowerModeChanged -= PowerModeChanged; refresh.Dispose(); showSignal.Dispose(); exitSignal.Dispose(); setup?.Dispose(); settings?.Dispose(); connection.Dispose(); icon.Visible = false; icon.ContextMenuStrip?.Dispose(); icon.Dispose(); artwork.Dispose(); }
         base.Dispose(disposing);
     }
     private static Icon MakeIcon()

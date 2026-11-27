@@ -16,6 +16,7 @@ typedef enum {
     BUDDY_APP_SHORTCUTS = 8,
     BUDDY_APP_AUDIO = 9,
     BUDDY_APP_PRINTER = 10,
+    BUDDY_APP_PINS = 11,
     BUDDY_APP_COUNT
 } buddy_app_t;
 

@@ -225,6 +225,27 @@ typedef struct {
     buddy_printer_t items[BUDDY_PRINTERS];
 } buddy_printers_t;
 
+/* The Pins app: parts of the PC's screen the user pinned to the display. The pictures arrive
+ * separately as JPEG over POST /pin; telemetry only names them. `id` stays with a pin while the
+ * PC app runs, and the list is in the order the user pinned them. */
+#define BUDDY_PINS 8
+#define BUDDY_PIN_NAME_BYTES 48
+#define BUDDY_PIN_HOTKEY_BYTES 32
+/* A pin's picture is at most 192 KB of baseline JPEG, at most twice the screen's width and height
+ * and at most BUDDY_PIN_MAX_PIXELS pixels, so one decoded picture stays near 1.25 MB of PSRAM. */
+#define BUDDY_PIN_BODY_MAX 196608
+#define BUDDY_PIN_MAX_PIXELS 655360U
+typedef struct {
+    uint8_t id;
+    char name[BUDDY_PIN_NAME_BYTES]; /* the window's or app's name */
+} buddy_pin_t;
+typedef struct {
+    bool present; /* false when an older companion has no Pins app, or it is off there */
+    uint8_t count;
+    char hotkey[BUDDY_PIN_HOTKEY_BYTES]; /* the PC's shortcut for a new pin, as it should read */
+    buddy_pin_t items[BUDDY_PINS];
+} buddy_pins_t;
+
 typedef struct {
     char hostname[64];
     char cpu_name[96];
@@ -248,6 +269,8 @@ typedef struct {
     /* Which apps open themselves when they start on the PC. Companions that send only
      * auto_open_apps get the same answer for all three. */
     bool auto_open_music, auto_open_codex, auto_open_claude, auto_open_printer;
+    /* Opens the Pins app when the user pins something new; off unless the PC asks. */
+    bool auto_open_pins;
     /* The PC is locked or about to sleep; telemetry may stop without it being offline. */
     bool away;
     /* All zeros when an older companion does not send music metadata. */
@@ -260,4 +283,5 @@ typedef struct {
     buddy_shortcuts_state_t shortcuts;
     buddy_mixer_t mixer;
     buddy_printers_t printers;
+    buddy_pins_t pins;
 } buddy_stats_t;

@@ -28,9 +28,18 @@ public sealed class Connection : IDisposable
     public FirmwareUpdates Updates { get; }
     // 3D printers on the network, read-only; runs whether or not the display is connected.
     public PrinterMonitor Printers { get; }
+    // Screen Pin's pins; made from the tray or the shortcut, sent to the Pins app (11).
+    public ScreenPins Pins { get; }
     private void SetMaintenance(bool value){maintenance=value;IsConnected=false;CancelSession();}
     public Connection(Configuration config) { this.config = config; Settings=new(config); Updates=new(config,Settings,SetMaintenance); paused = config.Paused; autoOpen = config.AutoOpening;
-        Printers = new() { Enabled = () => !paused && config.DisplaySettings?.Enabled(10) != false }; }
+        Printers = new() { Enabled = () => !paused && config.DisplaySettings?.Enabled(10) != false };
+        Pins = new() { Enabled = () => config.DisplaySettings?.Enabled(11) != false, DisplaySize = () => DisplaySize(config) }; }
+    // The paired board's screen, which bounds how large a pin's picture may be.
+    private static (int Width, int Height) DisplaySize(Configuration config)
+    {
+        try { var board = BoardCatalog.Get(config.BoardId); return (board.Width, board.Height); }
+        catch (IOException) { return (800, 480); }
+    }
     public void SetPaused(bool value) { paused = value; if(value)IsConnected=false; CancelSession(); }
     public void SetAutoOpen(AutoOpenChoice value) { autoOpen = value; }
     // Lock and sleep are sent at once, so the display naps instead of reporting the PC offline.
@@ -67,6 +76,8 @@ public sealed class Connection : IDisposable
         void Nudge() { try { if (nudge.CurrentCount == 0) nudge.Release(); } catch (SemaphoreFullException) { } }
         media.PlaybackChanged += () => { if (LyricsWanted()) Nudge(); };
         lyrics.Changed += Nudge;
+        // A new pin, a new live frame or a pin's new state reaches the display at once.
+        Pins.Changed += Nudge;
         // Channel IDs outlive a reconnect, so the display's faders keep their places.
         var mixer = new AudioMixer();
         var claude = new ClaudeUsage { Enabled = () => config.DisplaySettings?.Enabled(7) ?? true, LiveUsageEnabled = () => config.ClaudeLiveUsage };
@@ -106,7 +117,14 @@ public sealed class Connection : IDisposable
                 string DisplayLanguage() => config.DisplaySettings?.Language ?? "en";
                 ShortcutDeck Deck() => config.Shortcuts ?? ShortcutDeck.Starter(DisplayLanguage());
                 var shortcuts = new ShortcutRunner(Deck, DisplayLanguage, () => away, media);
-                var controlWorker = controls.RunAsync(media, WindowFocus.Execute, attempt.Token, shortcuts.ExecuteAsync, mixer.Execute);
+                var controlWorker = controls.RunAsync(media, WindowFocus.Execute, attempt.Token, shortcuts.ExecuteAsync, mixer.Execute, Pins.Execute);
+                // Pins live in the display's memory as well: every picture goes again on a new connection.
+                var sentPins = new HashSet<int>();
+                bool pinsSupported = true;
+                long pinRetryAt = 0;
+                Task<bool?>? pinTask = null;
+                int pinUpload = 0;
+                PinUploader? pinUploader = null;
                 // App icons for the Audio app: one upload per channel per connection, again if it leaves and returns.
                 var uploadedIcons = new HashSet<int>();
                 bool iconsSupported = true;
@@ -200,7 +218,8 @@ public sealed class Connection : IDisposable
                             Away = away ? true : null,
                             Shortcuts = deckSupported ? new ShortcutStats(deckRev, lit) : null,
                             Mixer = config.DisplaySettings?.Enabled(9) != false ? MixerSnapshot(mixer) : null,
-                            Printer = Printers.Snapshot()
+                            Printer = Printers.Snapshot(),
+                            Pins = Pins.Snapshot()
                         };
                         gaming.SetGpuUsage(sample.Gpu.Usage);
                         sample = sample with { Game = gaming.Snapshot };
@@ -218,6 +237,12 @@ public sealed class Connection : IDisposable
                         while (payload.Length > limit && sample.Printer is { Printers.Count: > 0 } printers)
                         {
                             sample = sample with { Printer = printers with { Printers = printers.Printers.Take(printers.Printers.Count - 1).ToList() } };
+                            payload = JsonSerializer.SerializeToUtf8Bytes(sample, Protocol.Json);
+                        }
+                        // Then pins' names grow shorter; a pin is never dropped, or the display would forget it.
+                        if (payload.Length > limit && sample.Pins is { Items.Count: > 0 } pinned)
+                        {
+                            sample = sample with { Pins = pinned with { Items = pinned.Items.Select(item => item with { Name = MusicContract.LimitText(item.Name, 12) }).ToList() } };
                             payload = JsonSerializer.SerializeToUtf8Bytes(sample, Protocol.Json);
                         }
                         if (payload.Length > limit) throw new IOException(L.Text("telemetry_exceeds_the_device_message_limit"));
@@ -250,6 +275,25 @@ public sealed class Connection : IDisposable
                         {
                             uploadedLyrics = document.Id;
                             lyricsTask = UploadLyricsAsync(document, attempt.Token);
+                        }
+                        if (pinTask is { IsCompleted: true })
+                        {
+                            var uploaded = await pinTask;
+                            if (uploaded is null) { pinsSupported = false; Log.Write("This display firmware has no Pins app; pins stay on the PC."); }
+                            else if (uploaded == true) sentPins.Add(pinUpload);
+                            else { pinRetryAt = Environment.TickCount64 + 3000; pinUploader?.Dispose(); pinUploader = null; }
+                            pinTask = null;
+                        }
+                        // Ids of removed pins come round again after 255 pins; forget them so a new pin is always sent.
+                        if (sample.Pins is { } listedPins) sentPins.IntersectWith(listedPins.Items.Select(item => item.Id));
+                        // One picture at a time, and never beside another upload: the display allows only a few connections.
+                        if (pinTask is null && pinsSupported && sample.Pins is not null && artTask is null && deckTask is null && iconTask is null &&
+                            lyricsTask is null && clockTask is null && Environment.TickCount64 >= pinRetryAt && Pins.NextUpload(sentPins) is { } nextPin)
+                        {
+                            pinUpload = nextPin.Id;
+                            pinUploader ??= new PinUploader(config);
+                            pinTask = pinUploader.UploadAsync(nextPin.Id, nextPin.Jpeg, attempt.Token);
+                            _ = pinTask.ContinueWith(_ => Nudge(), TaskScheduler.Default);
                         }
                         if (deckTask is { IsCompleted: true })
                         {
@@ -299,6 +343,8 @@ public sealed class Connection : IDisposable
                     if (iconTask is not null) try { await iconTask; } catch (OperationCanceledException) { }
                     if (lyricsTask is not null) try { await lyricsTask; } catch (OperationCanceledException) { }
                     if (clockTask is not null) try { await clockTask; } catch (OperationCanceledException) { }
+                    if (pinTask is not null) try { await pinTask; } catch (OperationCanceledException) { }
+                    pinUploader?.Dispose();
                 }
             }
             catch (OperationCanceledException) when (shutdown.IsCancellationRequested) { break; }
@@ -564,6 +610,46 @@ public sealed class Connection : IDisposable
             onResponse();
         }
     }
+    /* POST /pin, one picture at a time on one kept-alive signed client, so several pins sent after
+       a reconnect don't each discover the display and open a connection. Returns null when the
+       firmware has no Pins app, so this connection stops trying, and false to try again. */
+    private sealed class PinUploader(Configuration config) : IDisposable
+    {
+        private HttpClient? http;
+        private DeviceEndpoint? endpoint;
+        private long openedAt;
+        public async Task<bool?> UploadAsync(int id, byte[] jpeg, CancellationToken cancellationToken)
+        {
+            try
+            {
+                // A fresh challenge every few minutes, well inside the display's ten.
+                if (http is null || endpoint is null || Environment.TickCount64 - openedAt > 240_000)
+                {
+                    http?.Dispose(); http = null;
+                    endpoint = await DiscoverAsync(config, cancellationToken);
+                    if (endpoint is null) return false;
+                    http = DeviceAuth.For(endpoint, config.Token).CreateClient(TimeSpan.FromSeconds(10));
+                    openedAt = Environment.TickCount64;
+                }
+                using var content = new ByteArrayContent(jpeg);
+                content.Headers.ContentType = new MediaTypeHeaderValue("image/jpeg");
+                using var request = new HttpRequestMessage(HttpMethod.Post, $"http://{endpoint.Address}:{Protocol.MonitorPort}/pin") { Content = content };
+                request.Headers.Add("X-ClawPal-Pin-Id", id.ToString(CultureInfo.InvariantCulture));
+                using var response = await http.SendAsync(request, cancellationToken);
+                if (response.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.MethodNotAllowed) return null;
+                if (!response.IsSuccessStatusCode) { Log.Write($"Pin upload refused: {(int)response.StatusCode}"); return false; }
+                return (await response.Content.ReadAsStringAsync(cancellationToken)).Contains("\"saved\":true", StringComparison.Ordinal);
+            }
+            catch (Exception error) when (error is IOException or HttpRequestException or SocketException || (error is TaskCanceledException && !cancellationToken.IsCancellationRequested))
+            {
+                Log.Write("Pin upload failed: " + error.GetType().Name);
+                http?.Dispose(); http = null;
+                return false;
+            }
+        }
+        public void Dispose() { http?.Dispose(); http = null; }
+    }
+
     private void CancelSession() { try { session?.Cancel(); } catch (ObjectDisposedException) { } }
     public void Dispose() { shutdown.Cancel(); CancelSession(); }
 }

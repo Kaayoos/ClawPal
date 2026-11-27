@@ -77,7 +77,7 @@ internal static class SettingsChecks
         (settings with{NightStart=22,NightEnd=7,DimBehavior=2,DimAfterSeconds=15,DimBrightness=5}).Validate();Check(true,"overnight ranges and always-idle dimming are supported");
         string legacy="{\"schema\":2,\"enabled_apps\":47,\"home_order\":[2,0,1],\"use_24h\":false,\"weather_enabled\":false,\"city\":\"Warsaw\",\"latitude\":52.2297,\"longitude\":21.0122,\"timezone\":\"CET-1CEST,M3.5.0,M10.5.0/3\"}";
         var migrated=DeviceSettingsClient.Parse(legacy);
-        Check(migrated.ProtocolSchema==2 && migrated.Settings.Schema==DeviceSettings.CurrentSchema && migrated.Settings.EnabledApps==(1007|1024) && migrated.Settings.HomeOrder.SequenceEqual(new[]{2,0,1}) && !migrated.Settings.Use24h && !migrated.Settings.WeatherEnabled,"migration preserves disabled apps, ordering, time format and forecast visibility");
+        Check(migrated.ProtocolSchema==2 && migrated.Settings.Schema==DeviceSettings.CurrentSchema && migrated.Settings.EnabledApps==(1007|1024|2048) && migrated.Settings.HomeOrder.SequenceEqual(new[]{2,0,1}) && !migrated.Settings.Use24h && !migrated.Settings.WeatherEnabled,"migration preserves disabled apps, ordering, time format and forecast visibility");
         Check(migrated.Settings.DimBehavior==1 && migrated.Settings.DimBrightness==40 && migrated.Settings.NightEnabled && migrated.Settings.NightStart==1 && migrated.Settings.NightEnd==10 && migrated.Settings.OfflineApp==1,"legacy preferences inherit the previous screen behavior");
         var custom=settings with{DimBehavior=2,DimAfterSeconds=120,DimBrightness=20,NightEnabled=false,NightStart=23,NightEnd=8,OfflineApp=6};
         Check(DeviceSettingsClient.Equivalent(custom,DeviceSettingsClient.Parse(JsonSerializer.Serialize(custom,DeviceSettingsClient.Json)).Settings),"every new screen preference survives wireless JSON roundtrip");
@@ -113,20 +113,49 @@ internal static class SettingsChecks
         Check(crabTwo.Cased&&crastudio.Cased&&!Themes.Get("crab",null).Cased&&!Themes.Get("studio",null).Cased,"only Crab v2 and Crastudio sit in the orange case");
         Check(crabTwo.Mascot&&!crastudio.Mascot&&!crabTwo.HasAccents&&!crastudio.HasAccents&&crabTwo.Frame==ClawTheme.Case&&crastudio.Accent==ClawTheme.Case,"Crab v2 keeps the crab, Crastudio drops it, and both wear the app's orange");
         var cased=custom with{Theme="crastudio",Accent="champagne"};string casedJson=JsonSerializer.Serialize(cased,DeviceSettingsClient.Json);
-        Check(casedJson.Contains("\"schema\":12")&&casedJson.Contains("\"theme\":\"crastudio\"")&&casedJson.Contains("\"hide_frame\":false")&&DeviceSettingsClient.Equivalent(cased,DeviceSettingsClient.Parse(casedJson).Settings),"a cased look round-trips with schema 12 settings and keeps its frame by default");
+        Check(casedJson.Contains("\"schema\":13")&&casedJson.Contains("\"theme\":\"crastudio\"")&&casedJson.Contains("\"hide_frame\":false")&&DeviceSettingsClient.Equivalent(cased,DeviceSettingsClient.Parse(casedJson).Settings),"a cased look round-trips with schema 13 settings and keeps its frame by default");
         // Schema 11: the Printer app. Displays on schema 10 gain it switched on and ask for a firmware update; it can sit on Home but is never the offline app.
         var beforePrinter=DeviceSettingsClient.Parse(JsonSerializer.Serialize(custom with{EnabledApps=1023,Schema=10},DeviceSettingsClient.Json));
         Check(beforePrinter.ProtocolSchema==10&&beforePrinter.Settings.Schema==DeviceSettings.CurrentSchema&&beforePrinter.Settings.Enabled(10)&&beforePrinter.Settings.Theme==custom.Theme,"schema 10 displays gain the Printer app and keep everything else");
         var printerHome=new DeviceSettings() with{HomeOrder=[10,0]};printerHome.Validate();
         Check(!printerHome.SetEnabled(10,false).Enabled(10)&&!printerHome.SetEnabled(10,false).HomeOrder.Contains(10)&&DisplayApps.Get(10).Name.Length>0,"the Printer app can sit on Home and turning it off removes it there");
         bool printerOffline=false;try{(new DeviceSettings() with{OfflineApp=10}).Validate();}catch(ArgumentException){printerOffline=true;}Check(printerOffline,"the Printer app needs the PC, so it is never the offline app");
-        bool twelfth=false;try{(new DeviceSettings() with{EnabledApps=4095}).Validate();}catch(ArgumentException){twelfth=true;}Check(twelfth,"no app beyond the Printer app");
+        bool thirteenth=false;try{(new DeviceSettings() with{EnabledApps=8191}).Validate();}catch(ArgumentException){thirteenth=true;}Check(thirteenth,"no app beyond Pins");
         var frameless=cased with{HideFrame=true};string framelessJson=JsonSerializer.Serialize(frameless,DeviceSettingsClient.Json);
         Check(framelessJson.Contains("\"hide_frame\":true")&&DeviceSettingsClient.Equivalent(frameless,DeviceSettingsClient.Parse(framelessJson).Settings)&&!DeviceSettingsClient.Equivalent(cased,frameless),"a hidden frame round-trips and cannot be falsely marked synced");
         bool missingFrame=false;try{DeviceSettingsClient.Parse(framelessJson.Replace("\"hide_frame\":true,","").Replace(",\"hide_frame\":true",""));}catch(IOException){missingFrame=true;}Check(missingFrame,"schema 12 settings say whether the frame is hidden");
         var beforeFrame=DeviceSettingsClient.Parse(JsonSerializer.Serialize(cased with{Schema=11},DeviceSettingsClient.Json).Replace("\"hide_frame\":false,","").Replace(",\"hide_frame\":false",""));
         Check(beforeFrame.ProtocolSchema==11&&beforeFrame.Settings.Theme=="crastudio"&&!beforeFrame.Settings.HideFrame,"schema 11 displays keep the frame and ask for a firmware update");
         Check(Themes.Get("crastudio",null,true).HideFrame&&!Themes.Get("studio",null,true).HideFrame,"only cased looks can leave off the frame");
+        // Schema 13: the Pins app (bit 11). Schema 12 displays gain it switched on, keep a hidden frame hidden and ask for a firmware update.
+        var beforePins=DeviceSettingsClient.Parse(JsonSerializer.Serialize(frameless with{Schema=12,EnabledApps=2047&~1024},DeviceSettingsClient.Json));
+        Check(beforePins.ProtocolSchema==12&&beforePins.Settings.Schema==13&&beforePins.Settings.Enabled(11)&&!beforePins.Settings.Enabled(10)&&beforePins.Settings.HideFrame&&beforePins.Settings.Theme=="crastudio",
+            "schema 12 displays gain Pins, keep the Printer app off and keep their frame setting");
+        bool allOlder=true;
+        foreach(int schema in new[]{2,3,4,5,6,7,8,9,10,11,12}){
+            var older=new DeviceSettings() with{Schema=schema,EnabledApps=schema==2?63:schema<6?127:schema<8?255:schema<9?511:schema<11?1023:2047,HomeOrder=[0]};
+            string olderJson=JsonSerializer.Serialize(older,DeviceSettingsClient.Json);
+            if(schema<12)olderJson=olderJson.Replace(",\"hide_frame\":false","").Replace("\"hide_frame\":false,","");
+            var read=DeviceSettingsClient.Parse(olderJson);allOlder&=read.ProtocolSchema==schema&&read.Settings.Schema==DeviceSettings.CurrentSchema&&read.Settings.Enabled(11);
+        }
+        Check(allOlder,"every display schema from 2 to 12 still reads, and gains Pins");
+        var pinsJson=JsonSerializer.Serialize(new DeviceSettings() with{HomeOrder=[11,0]},DeviceSettingsClient.Json);
+        Check(pinsJson.Contains("\"schema\":13")&&pinsJson.Contains("\"enabled_apps\":4095")&&DeviceSettingsClient.Parse(pinsJson).Settings.HomeOrder[0]==11,"Pins can sit on Home in schema 13 settings");
+        Check(!new DeviceSettings().SetEnabled(11,false).Enabled(11)&&new DeviceSettings().SetEnabled(11,false).Enabled(10)&&DisplayApps.Get(11).Name.Length>0,"Pins switch off on their own");
+        bool pinsOffline=false;try{(new DeviceSettings() with{OfflineApp=11}).Validate();}catch(ArgumentException){pinsOffline=true;}Check(pinsOffline,"Pins need the PC, so they are never the offline app");
+        bool newer=false;try{DeviceSettingsClient.Parse(pinsJson.Replace("\"schema\":13","\"schema\":14"));}catch(NotSupportedException){newer=true;}Check(newer,"an unknown newer display schema (14) is not read as this one");
+        bool pinsFrame=false;try{DeviceSettingsClient.Parse(pinsJson.Replace(",\"hide_frame\":false","").Replace("\"hide_frame\":false,",""));}catch(IOException){pinsFrame=true;}Check(pinsFrame,"schema 13 settings still say whether the frame is hidden");
+        // The PC's list of pins: a new one is encoded once, named Desktop without a window, sent newest first, and both display controls reach it.
+        var pinList=new ScreenPins{DisplaySize=()=>(320,240)};
+        using(var shot=new Bitmap(900,300)){using(var g=Graphics.FromImage(shot))g.Clear(Color.SteelBlue);pinList.Add(shot,null);pinList.Add(shot,new PinWindow(IntPtr.Zero,"Team Chat","chat"));}
+        var listed=pinList.Snapshot()!;var newest=pinList.NextUpload(new HashSet<int>());
+        Check(listed.Items.Count==2&&listed.Items[0].Name==L.Text("pin_desktop")&&listed.Items[1].Name=="Team Chat"&&newest?.Id==listed.Items[1].Id&&
+            newest.Value.Jpeg.Length<=PinContract.MaxJpegBytes&&newest.Value.Jpeg[0]==0xFF&&newest.Value.Jpeg[1]==0xD8&&pinList.NextUpload(listed.Items.Select(i=>i.Id).ToHashSet()) is null,
+            "a pin is encoded once as a JPEG within the display's limit, named, and sent newest first");
+        Check(pinList.Execute(new DeviceControl(1,"pin_remove",listed.Items[0].Id)).Ok&&pinList.Count==1&&!pinList.Execute(new DeviceControl(2,"pin_remove",listed.Items[0].Id)).Ok,
+            "Remove on the display removes that pin on the PC");
+        Check(pinList.Execute(new DeviceControl(3,"pin_clear")).Ok&&pinList.Count==0&&pinList.Snapshot()!.Items.Count==0,"Remove all on the display empties the PC's pins");
+        var offPins=new ScreenPins{Enabled=()=>false};using(var tiny=new Bitmap(40,40))Check(offPins.Add(tiny,null)==0&&offPins.Snapshot() is null,"nothing is pinned while the Pins app is off");
         var beforeCases=DeviceSettingsClient.Parse(JsonSerializer.Serialize(custom with{Theme="studio",Accent="sage",Schema=9},DeviceSettingsClient.Json));
         Check(beforeCases.ProtocolSchema==9&&beforeCases.Settings.Schema==DeviceSettings.CurrentSchema&&beforeCases.Settings.Theme=="studio","schema 9 displays keep their look and ask for a firmware update");
         L.SetVariant("crastudio");bool calm=L.Variant=="studio";L.SetVariant("crabv2");bool crabby=L.Variant is null;L.SetVariant("crab");

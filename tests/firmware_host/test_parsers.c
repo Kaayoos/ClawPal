@@ -27,6 +27,7 @@ static void check(bool value, const char *name)
 #include "test_auth.c"
 #include "test_printers.c"
 #include "test_lyrics.c"
+#include "test_pins.c"
 
 /* `look` holds the schema 7 theme fields, or nothing for older payloads. */
 static bool settings_look(const char *city, const char *timezone, int schema, int apps, const char *look, buddy_settings_t *out)
@@ -65,7 +66,7 @@ static void settings_checks(void)
     check(!settings("Warsaw", "UTC0;rm", 6, 255, NULL), "time zone outside the POSIX character set is rejected");
     check(!settings("", "UTC0", 6, 255, NULL), "empty city is rejected");
     check(!settings("Warsaw", "UTC0", 6, 255 & ~32, NULL), "Home app cannot be disabled");
-    check(!settings("Warsaw", "UTC0", 13, 2047, NULL), "unknown settings schema is rejected");
+    check(!settings("Warsaw", "UTC0", 14, 4095, NULL), "unknown settings schema is rejected");
     check(settings("Warsaw", "UTC0", 12, 2047, &parsed) && !parsed.hide_frame, "schema 12 settings keep the frame by default");
     check(!settings_look("Warsaw", "UTC0", 12, 2047, "\"theme\":\"crabv2\",\"accent\":\"champagne\",\"show_version\":false,", NULL), "schema 12 says whether the frame is hidden");
     check(!settings_look("Warsaw", "UTC0", 12, 2047, "\"theme\":\"crabv2\",\"accent\":\"champagne\",\"show_version\":false,\"hide_frame\":1,", NULL), "the frame choice is a boolean");
@@ -204,6 +205,9 @@ int main(int argc, char **argv)
     printer_settings_checks();
     auth_checks();
     lyrics_checks();
+    pins_settings_checks();
+    pins_telemetry_checks();
+    pin_jpeg_checks();
     telemetry_fuzz(argc > 1 ? (unsigned)strtoul(argv[1], NULL, 10) : 200000);
     printf("%d firmware parser checks passed, %d failed\n", passed, failed);
     return failed ? 1 : 0;

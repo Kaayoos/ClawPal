@@ -21,7 +21,8 @@ public static class DisplayApps
         new(6,L.Text("weather"),L.Text("current_conditions_and_a_crab_dressed_for_the_weather"),"sunny"),
         new(8,L.Text("shortcuts"),L.Text("shortcuts_app_description"),"happy"),
         new(9,L.Text("audio"),L.Text("audio_app_description"),"music"),
-        new(10,L.Text("printer"),L.Text("printer_app_description"),"working") ];
+        new(10,L.Text("printer"),L.Text("printer_app_description"),"working"),
+        new(11,L.Text("pins"),L.Text("pins_app_description"),"happy") ];
     public static DisplayApp Get(int id) => All.Single(a => a.Id == id);
 }
 
@@ -30,9 +31,10 @@ public sealed record DeviceSettings
     // 10 adds the cased looks, Crab v2 and Crastudio, which older displays cannot draw.
     // 11 adds the Printer app (bit 10); older displays gain it switched on.
     // 12 lets the cased looks leave off the frame.
-    public const int CurrentSchema=12;
+    // 13 adds the Pins app (bit 11); older displays gain it switched on and keep their frame setting.
+    public const int CurrentSchema=13;
     // One bit per display app; 5 is Home, which always stays on.
-    public const int AllApps=2047, LastApp=10;
+    public const int AllApps=4095, LastApp=11;
     public int Schema { get; init; } = CurrentSchema;
     public string Language { get; init; } = "en";
     public int EnabledApps { get; init; } = AllApps;
@@ -70,6 +72,8 @@ public sealed record DeviceSettings
         if(Schema is >=2 and <11)value=value with {EnabledApps=value.EnabledApps|1024};
         // Before 12 a cased look always wore its frame.
         if(Schema is >=2 and <12)value=value with {HideFrame=false};
+        // Pins arrive switched on.
+        if(Schema is >=2 and <13)value=value with {EnabledApps=value.EnabledApps|2048};
         return Schema is >=2 and <CurrentSchema ? value with {Schema=CurrentSchema} : value;
     }
     public bool Enabled(int app) => app is >= 0 and <= LastApp && (EnabledApps & (1 << app)) != 0;
@@ -173,7 +177,7 @@ public sealed class DeviceSettingsClient(Configuration config)
     {
         using var json=JsonDocument.Parse(response);
         var settings=JsonSerializer.Deserialize<DeviceSettings>(response,Json) ?? throw new IOException(L.Text("the_display_returned_empty_settings"));
-        if (!json.RootElement.TryGetProperty("schema",out var schema) || schema.GetInt32() is not (2 or 3 or 4 or 5 or 6 or 7 or 8 or 9 or 10 or 11 or 12)) throw new NotSupportedException(L.Text("update_the_display_firmware_to_use_wireless_configuration"));
+        if (!json.RootElement.TryGetProperty("schema",out var schema) || schema.GetInt32() is not (2 or 3 or 4 or 5 or 6 or 7 or 8 or 9 or 10 or 11 or 12 or 13)) throw new NotSupportedException(L.Text("update_the_display_firmware_to_use_wireless_configuration"));
         foreach(string key in new[]{"enabled_apps","home_order","use_24h","weather_enabled","city","latitude","longitude","timezone"})
             if(!json.RootElement.TryGetProperty(key,out _))throw new IOException(L.Text("the_display_returned_incomplete_settings"));
         if(schema.GetInt32()>=3)

@@ -547,7 +547,7 @@
     "open_licenses": "Licenses & credits",
     "whats_new_title": "What's new",
     "whats_new_subtitle": "What ClawPal {0} added",
-    "whats_new_items": "Added a Printer app: check your 3D print's progress, time left and temperatures\nAdded synced lyrics to Media, timed to your music\nChoose which apps open by themselves, the Printer app included\nCrab v2 and Crastudio can now hide their orange frame\nNew pixel-art pictures in PC Monitor and the full-screen alerts\nThe Waveshare 7-inch board with 16 MB flash is now tested",
+    "whats_new_items": "Pin any part of your PC's screen to the display: press Win+Alt+P and drag\nAdded a Printer app: check your 3D print's progress, time left and temperatures\nAdded synced lyrics to Media, timed to your music\nChoose which apps open by themselves, the Printer app included\nCrab v2 and Crastudio can now hide their orange frame\nNew pixel-art pictures in PC Monitor and the full-screen alerts\nThe Waveshare 7-inch board with 16 MB flash is now tested",
     "join_discord": "Join our Discord",
     "about_device_hint": "On your display, hold the version text on Home to open its About page.",
     "install_license_notice": "ClawPal is GPLv3 software by MinimalPulse. By installing, you accept the separate terms for bundled third-party components, including the Windows SDK. Read the included licenses below.",
@@ -726,6 +726,23 @@
     "printer_duplicate": "That printer is already in the list.",
     "printers_off_in_apps": "The Printer app is off in Apps, so the display does not show these.",
     "manage_printers": "Manage printers",
+    "pins": "Pins",
+    "pins_app_description": "Any part of your PC's screen, pinned in a moment",
+    "pin_to_display": "Pin to display",
+    "remove_all_pins": "Remove all pins",
+    "pin_failed": "That part of the screen couldn't be pinned. Try a smaller area.",
+    "pin_overlay_drag": "Drag over anything to pin it to ClawPal",
+    "pin_overlay_escape": "Esc to cancel",
+    "pin_desktop": "Desktop",
+    "pin_sent": "Pinned to ClawPal",
+    "pin_sent_offline": "Pinned. It appears when your display connects.",
+    "pin_shortcut": "Pin shortcut",
+    "pin_shortcut_off": "Off: use Pin to display in the tray menu",
+    "pin_shortcut_reset": "Use Win+Alt+P",
+    "pin_shortcut_note": "Click the field and press the keys you want. Backspace turns the shortcut off.",
+    "pin_shortcut_needs_modifier": "A pin shortcut needs Ctrl, Alt or Win.",
+    "pin_shortcut_taken": "Saved, but another app already uses {0}. Choose another pin shortcut.",
+    "pin_shortcut_in_use": "Another app already uses {0}, so it does nothing. Choose another pin shortcut, or use Pin to display in the tray menu.",
     "printer_status_connecting": "Connecting…",
     "printer_status_unreachable": "Can't reach it right now; trying again",
     "printer_status_denied": "The printer refused the access code or API key",
@@ -1255,7 +1272,23 @@
     "print_file_label": "File",
     "print_progress_label": "Progress",
     "print_code_label": "Code",
-    "print_show_printer": "Show printer"
+    "print_show_printer": "Show printer",
+    "pins": "Pins",
+    "pins_description": "Parts of your PC's screen, pinned here",
+    "pins_nothing": "Nothing pinned",
+    "pins_count_u": "%u pinned",
+    "pins_empty_title": "Nothing pinned yet",
+    "pins_empty_body_s": "On your PC, press %s and drag over any part of the screen. It appears here at once.",
+    "pins_empty_body_tray": "On your PC, choose Pin to display in ClawPal's tray menu and drag over any part of the screen. It appears here at once.",
+    "pins_offline_title": "Your PC is offline",
+    "pins_offline_body": "Your pins come back when ClawPal on your PC reconnects.",
+    "pin_remove_title": "Remove this pin?",
+    "pin_remove_body_s": "\"%s\" leaves the display and your PC.",
+    "pin_keep": "Keep",
+    "pin_remove": "Remove",
+    "pins_remove_all": "Remove all",
+    "pins_remove_all_title": "Remove all pins?",
+    "pins_remove_all_body_u": "All %u pins leave the display and your PC."
   },
   "formats": {
     "display": [
@@ -1313,7 +1346,11 @@
       "volume_u",
       "print_left_s",
       "print_done_at_s",
-      "print_printing_lu"
+      "print_printing_lu",
+      "pins_count_u",
+      "pins_empty_body_s",
+      "pin_remove_body_s",
+      "pins_remove_all_body_u"
     ],
     "companion": [
       "connected_0",
@@ -1337,7 +1374,9 @@
       "printers_found_0",
       "printer_added_0",
       "printer_status_printing_0",
-      "printer_status_0"
+      "printer_status_0",
+      "pin_shortcut_taken",
+      "pin_shortcut_in_use"
     ]
   }
 }

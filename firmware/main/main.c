@@ -61,7 +61,9 @@ static void on_state(buddy_connection_state_t state, const char *ssid,
 
 static void on_stats(const buddy_stats_t *stats)
 {
-    ui_event_t event = {.kind = EVENT_STATS};
+    /* A stats event is several kilobytes; it stays off the httpd task's stack, the only caller. */
+    static ui_event_t event;
+    event.kind = EVENT_STATS;
     event.data.stats = *stats;
     xQueueSend(ui_events, &event, 0);
 }
@@ -164,7 +166,8 @@ void app_main(void)
 
     int64_t last_clock_us = 0;
     int64_t last_log_us = 0;
-    ui_event_t event;
+    /* Off the main task's stack, which the UI's own calls need. */
+    static ui_event_t event;
     for (;;) {
         if (err == ESP_OK) buddy_update_boot_ready();
         bool received = xQueueReceive(ui_events, &event, pdMS_TO_TICKS(100)) == pdTRUE;

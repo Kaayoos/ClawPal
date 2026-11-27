@@ -18,7 +18,7 @@ LVGL = REPO / "vendor" / "components" / "lvgl__lvgl"
 FW = REPO / "firmware" / "main"
 
 INCLUDES = [HERE / "shim", LVGL, LVGL / "src", FW / "include", FW / "ui", FW / "assets",
-            FW / "language", FW / "weather", FW / "settings", REPO / "firmware" / "components" / "board" / "include"]
+            FW / "language", FW / "weather", FW / "settings", FW / "network", REPO / "firmware" / "components" / "board" / "include"]
 FLAGS = ["-O2", "-std=gnu17", "-target", "x86_64-windows-gnu", "-w",
          f"-DCLAWPAL_PROFILE={PROFILE}", '-DLV_CONF_KCONFIG_EXTERNAL_INCLUDE="sdkconfig.h"', "-DLV_CONF_INCLUDE_SIMPLE",
          "-include", str(HERE / "shim" / "sim_force.h")] + [f"-I{p}" for p in INCLUDES]
@@ -29,6 +29,8 @@ def sources():
     files += sorted((FW / "ui").glob("*.c"))
     files += sorted((FW / "assets").glob("*.c"))
     files += sorted((FW / "language").glob("*.c"))
+    # The Pins scenes check their pictures as POST /pin does.
+    files.append(FW / "network" / "buddy_pin_jpeg.c")
     files.append(HERE / "sim_main.c")
     return files
 

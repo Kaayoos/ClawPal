@@ -12,6 +12,8 @@
 #include "buddy_shortcuts_page.h"
 #include "buddy_audio_page.h"
 #include "buddy_lyrics_parse.h"
+#include "buddy_pin_jpeg.h"
+#include "buddy_pins_page.h"
 
 #include <ctype.h>
 #include <errno.h>
@@ -74,6 +76,9 @@ typedef enum {
     /* Not media: sets one Audio channel's level or mute; the value names the channel. */
     MUSIC_MIXER_VOLUME = 1024,
     MUSIC_MIXER_MUTE = 2048,
+    /* Not media: the Pins app removes one pin (the value names it) or all of them. */
+    MUSIC_PIN_REMOVE = 4096,
+    MUSIC_PIN_CLEAR = 8192,
 } music_action_t;
 
 typedef struct {
@@ -293,6 +298,8 @@ static const char *music_action_name(music_action_t action)
     case MUSIC_SHORTCUT: return "shortcut";
     case MUSIC_MIXER_VOLUME: return "mixer_volume";
     case MUSIC_MIXER_MUTE: return "mixer_mute";
+    case MUSIC_PIN_REMOVE: return "pin_remove";
+    case MUSIC_PIN_CLEAR: return "pin_clear";
     default: return NULL;
     }
 }
@@ -302,7 +309,7 @@ static const char *music_action_name(music_action_t action)
 static bool music_action_valued(music_action_t action)
 {
     return action == MUSIC_SEEK || action == MUSIC_VOLUME || action == MUSIC_FOCUS || action == MUSIC_SHORTCUT ||
-        action == MUSIC_MIXER_VOLUME || action == MUSIC_MIXER_MUTE;
+        action == MUSIC_MIXER_VOLUME || action == MUSIC_MIXER_MUTE || action == MUSIC_PIN_REMOVE;
 }
 
 static bool activity_waiting(const buddy_codex_activity_t *activity)
@@ -394,12 +401,15 @@ bool buddy_network_music_control(const char *action, uint32_t value)
     else if (strcmp(action, "shortcut") == 0) selected = MUSIC_SHORTCUT;
     else if (strcmp(action, "mixer_volume") == 0) selected = MUSIC_MIXER_VOLUME;
     else if (strcmp(action, "mixer_mute") == 0) selected = MUSIC_MIXER_MUTE;
+    else if (strcmp(action, "pin_remove") == 0) selected = MUSIC_PIN_REMOVE;
+    else if (strcmp(action, "pin_clear") == 0) selected = MUSIC_PIN_CLEAR;
     else return false;
     if ((selected == MUSIC_SEEK && value > BUDDY_MUSIC_MAX_SECONDS) || (selected == MUSIC_VOLUME && value > 100) ||
         (selected == MUSIC_FOCUS && value != BUDDY_APP_CODEX && value != BUDDY_APP_CLAUDE) ||
         (selected == MUSIC_SHORTCUT && ((value & 31U) >= BUDDY_SHORTCUT_SLOTS || (value >> 5) < 1 || (value >> 5) > BUDDY_SHORTCUT_MAX_REV)) ||
         (selected == MUSIC_MIXER_VOLUME && ((value & 127U) > 100 || (value >> 7) > BUDDY_MIXER_MAX_ID)) ||
-        (selected == MUSIC_MIXER_MUTE && (value >> 1) > BUDDY_MIXER_MAX_ID)) return false;
+        (selected == MUSIC_MIXER_MUTE && (value >> 1) > BUDDY_MIXER_MAX_ID) ||
+        (selected == MUSIC_PIN_REMOVE && (value < 1 || value > 255))) return false;
     if (!music_action_valued(selected)) value = 0;
     if (!(xEventGroupGetBits(events) & CONNECTED_BIT) || xSemaphoreTake(state_lock, 0) != pdTRUE) return false;
     int64_t now = esp_timer_get_time();
@@ -490,7 +500,8 @@ static esp_err_t websocket_handler(httpd_req_t *request)
     if (!payload) return ESP_ERR_NO_MEM;
     frame.payload = payload;
     result = httpd_ws_recv_frame(request, &frame, frame.len);
-    buddy_stats_t stats;
+    /* Several kilobytes: kept off the httpd task's stack. Only that one task runs this handler. */
+    static buddy_stats_t stats;
     if (result == ESP_OK && !buddy_telemetry_parse((const char *)payload, frame.len, &stats)) result = ESP_ERR_INVALID_ARG;
     free(payload);
     if (result != ESP_OK) return result;
@@ -510,6 +521,7 @@ static esp_err_t websocket_handler(httpd_req_t *request)
     if (activity_waiting(&stats.codex.activity) || activity_waiting(&stats.claude.activity)) music_capabilities |= MUSIC_FOCUS;
     if (stats.shortcuts.present) music_capabilities |= MUSIC_SHORTCUT;
     if (stats.mixer.present) music_capabilities |= MUSIC_MIXER_VOLUME | MUSIC_MIXER_MUTE;
+    if (stats.pins.present) music_capabilities |= MUSIC_PIN_REMOVE | MUSIC_PIN_CLEAR;
     xSemaphoreGive(state_lock);
     if (callbacks.on_stats) callbacks.on_stats(&stats);
     char acknowledgement[96];
@@ -827,6 +839,34 @@ static esp_err_t lyrics_handler(httpd_req_t *request)
     return httpd_resp_sendstr(request, "{\"saved\":true}");
 }
 
+/* POST /pin: one pin's picture, a baseline JPEG. Telemetry names the pin; the display keeps
+ * every pin's JPEG in PSRAM and decodes only the one on screen. */
+static esp_err_t pin_handler(httpd_req_t *request)
+{
+    if (require_auth(request) != ESP_OK) return ESP_FAIL;
+    unsigned long id;
+    if (!header_number(request, "X-ClawPal-Pin-Id", 1, 255, &id) ||
+        request->content_len <= 0 || request->content_len > BUDDY_PIN_BODY_MAX)
+        return httpd_resp_send_err(request, HTTPD_400_BAD_REQUEST, "Invalid pin");
+    uint8_t *jpeg = read_signed_body(request, 0);
+    if (!jpeg) return httpd_resp_send_err(request, HTTPD_400_BAD_REQUEST, "Pin does not match its signature");
+    uint16_t width, height;
+    if (!buddy_pin_jpeg_info(jpeg, request->content_len, &width, &height) ||
+        !buddy_pin_size_fits(width, height, BOARD_DISPLAY_WIDTH, BOARD_DISPLAY_HEIGHT)) {
+        free(jpeg);
+        return httpd_resp_send_err(request, HTTPD_400_BAD_REQUEST, "Invalid pin picture");
+    }
+    if (!board_lvgl_lock(1000)) {
+        free(jpeg);
+        return httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR, BT(BT_DISPLAY_BUSY));
+    }
+    /* The page owns the JPEG from here, kept or freed. */
+    bool kept = buddy_pins_page_put((uint8_t)id, jpeg, request->content_len);
+    board_lvgl_unlock();
+    httpd_resp_set_type(request, "application/json");
+    return httpd_resp_sendstr(request, kept ? "{\"saved\":true}" : "{\"saved\":false}");
+}
+
 /* GET /clock: the display's millisecond clock, the one lyrics reference points are given in.
  * The PC times a few of these to learn how this clock relates to its own. */
 static esp_err_t clock_handler(httpd_req_t *request)
@@ -1067,7 +1107,7 @@ static esp_err_t start_monitor_server(void)
     config.server_port = MONITOR_PORT;
     config.ctrl_port = MONITOR_PORT + 1;
     config.stack_size = 8192;
-    /* The telemetry socket and the PC's uploads (cover, Shortcuts, icons, lyrics, the clock)
+    /* The telemetry socket and the PC's uploads (cover, Shortcuts, icons, lyrics, the clock, pins)
      * at once. With fewer, the least recently used purge could close the telemetry socket and
      * set the PC reconnecting in a loop. 7 + the server's own 3 stay well inside lwIP's 16. */
     config.max_open_sockets = 7;
@@ -1112,6 +1152,8 @@ static esp_err_t start_monitor_server(void)
     const httpd_uri_t clock_uri = {.uri = "/clock", .method = HTTP_GET, .handler = clock_handler};
     ESP_RETURN_ON_ERROR(httpd_register_uri_handler(monitor_server, &lyrics), TAG, "Lyrics URI");
     ESP_RETURN_ON_ERROR(httpd_register_uri_handler(monitor_server, &clock_uri), TAG, "Clock URI");
+    const httpd_uri_t pin = {.uri = "/pin", .method = HTTP_POST, .handler = pin_handler};
+    ESP_RETURN_ON_ERROR(httpd_register_uri_handler(monitor_server, &pin), TAG, "Pin URI");
     return httpd_register_uri_handler(monitor_server, &snapshot);
 }
 

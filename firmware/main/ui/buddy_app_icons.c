@@ -31,6 +31,9 @@ static void draw_icon(lv_event_t *event)
         int r=size/16;BOX(16,54,20,14,r);BOX(40,24,20,14,r);BOX(64,64,20,14,r);}
     /* A printer: the frame, the gantry with its nozzle and a part growing on the bed. */
     else if(app==BUDDY_APP_PRINTER){BOX(12,10,76,80,size/12);LINE(12,30,88,30);LINE(44,30,44,44);LINE(56,30,56,44);LINE(44,44,50,52);LINE(56,44,50,52);LINE(26,78,74,78);rect.bg_opa=LV_OPA_COVER;rect.bg_color=line.color;BOX(40,64,20,14,size/24);}
+    /* Pins: a screen with a selection's corners on it, the PC app's own gesture. */
+    else if(app==BUDDY_APP_PINS){BOX(10,18,80,60,size/12);LINE(30,36,40,36);LINE(30,36,30,44);LINE(70,36,60,36);LINE(70,36,70,44);
+        LINE(30,62,40,62);LINE(30,62,30,54);LINE(70,62,60,62);LINE(70,62,70,54);LINE(36,88,64,88);}
     else if(app==BUDDY_APP_SHORTCUTS){int r=size/12;BOX(14,14,32,32,r);BOX(54,14,32,32,r);BOX(14,54,32,32,r);BOX(54,54,32,32,r);}
     else {BOX(17,19,66,66,LV_RADIUS_CIRCLE);LINE(50,52,50,32);LINE(50,52,67,60);if(app==BUDDY_APP_TIMER){LINE(40,8,60,8);LINE(50,8,50,16);LINE(79,17,87,25);}}
 #undef BOX

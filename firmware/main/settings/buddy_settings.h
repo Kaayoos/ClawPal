@@ -5,9 +5,10 @@
 #include "cJSON.h"
 
 /* 10 adds the cased looks, Crab v2 and Crastudio; 11 adds the Printer app (bit 10), which older
- * settings gain as they load; 12 lets the cased looks leave off the case's frame. Older settings,
- * including those saved by earlier firmware, still parse. */
-#define BUDDY_SETTINGS_SCHEMA 12
+ * settings gain as they load; 12 lets the cased looks leave off the case's frame; 13 adds the Pins
+ * app (bit 11), which older settings gain as they load. Older settings, including those saved by
+ * earlier firmware, still parse. */
+#define BUDDY_SETTINGS_SCHEMA 13
 #define BUDDY_HOME_SLOTS 5
 typedef struct {
     uint32_t revision;

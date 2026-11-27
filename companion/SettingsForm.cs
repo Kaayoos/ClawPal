@@ -41,10 +41,14 @@ internal sealed partial class SettingsForm : ClawWindow
     private Label? addNote;
     private string? moment;
     internal event Action? OpenInstaller;
+    // Registers Screen Pin's shortcut again after a save; false when another app owns it.
+    internal event Func<bool>? PinShortcutChanged;
+    private PinHotkey pinShortcut;
+    private bool pinTaken;
     internal SettingsForm(Configuration config, Connection connection, bool preview = false)
     {
         this.config = config; this.connection = connection; pcLanguage = L.Normalize(config.CompanionLanguage); this.preview = preview; wireless = connection.Settings;
-        draft = config.DisplaySettings ?? DeviceSettings.FromConfiguration(config); shortcutDeck = config.Shortcuts ?? ShortcutDeck.Starter(draft.Language); fps = config.TrackFps; auto = config.AutoOpening; paused = config.Paused; claudeLive = config.ClaudeLiveUsage; lyricsOn = config.SyncedLyrics; lyricsAuto = config.LyricsAutoOpen; lyricsOffset = config.LyricsOffsetMs; startup = !preview && Startup.Enabled;
+        draft = config.DisplaySettings ?? DeviceSettings.FromConfiguration(config); shortcutDeck = config.Shortcuts ?? ShortcutDeck.Starter(draft.Language); fps = config.TrackFps; auto = config.AutoOpening; paused = config.Paused; claudeLive = config.ClaudeLiveUsage; lyricsOn = config.SyncedLyrics; lyricsAuto = config.LyricsAutoOpen; lyricsOffset = config.LyricsOffsetMs; pinShortcut = config.PinShortcut; startup = !preview && Startup.Enabled;
         L.SetVariant(draft.Theme);
         Text = L.Text("clawpal_your_desk_companion"); ClientSize = new(1140, 800); AutoScaleMode = AutoScaleMode.Dpi;
         using (var stream = typeof(SettingsForm).Assembly.GetManifestResourceStream("ClawPal.Companion.CrabIcon")) if (stream is not null) Icon = new Icon(stream);
@@ -303,6 +307,7 @@ internal sealed partial class SettingsForm : ClawWindow
         general.Add(Switch(DisplayApps.Get(4).Name, auto.Codex, value => { auto = auto with { Codex = value }; Dirty(false); }), 2);
         general.Add(Switch(DisplayApps.Get(7).Name, auto.Claude, value => { auto = auto with { Claude = value }; Dirty(false); }), 2);
         general.Add(Switch(DisplayApps.Get(10).Name, auto.Printer, value => { auto = auto with { Printer = value }; Dirty(false); }), 2);
+        general.Add(Switch(DisplayApps.Get(11).Name, auto.Pins, value => { auto = auto with { Pins = value }; Dirty(false); }), 2);
         general.Add(Note(L.Text("when_an_enabled_app_opens_on_your_pc_show")));
         foreach (var app in DisplayApps.All)
         {
@@ -317,6 +322,7 @@ internal sealed partial class SettingsForm : ClawWindow
             else if (app.Id == 2) LyricsOptions(options);
             else if (app.Id == 7) ClaudeOptions(options);
             else if (app.Id == 9) options.Add(Note(L.Text("audio_app_note")));
+            else if (app.Id == 11) PinsOptions(options);
             else if (app.Id == 10) { var edit = new ClawButton { Text = L.Text("manage_printers") }; edit.Click += (_, _) => ShowPage(SettingsPage.Printers); options.Add(Row(0, (edit, 230))); }
             else if (app.Id == 8) { var edit = new ClawButton { Text = L.Text("edit_shortcut_tiles") }; edit.Click += (_, _) => ShowPage(SettingsPage.Shortcuts); options.Add(Row(0, (edit, 230))); }
             else if (app.Id is 1 or 6) { var edit = new ClawButton { Text = L.Text("clock_weather_settings") }; edit.Click += (_, _) => ShowPage(SettingsPage.Clock); options.Add(Row(0, (edit, 260))); }
@@ -325,6 +331,38 @@ internal sealed partial class SettingsForm : ClawWindow
         }
         p.Add(Note(L.Text("turning_an_app_off_also_removes_its_home_shortcut")));
     }
+    /* Screen Pin: the shortcut that starts a pin, recorded by pressing it, and how capture works. */
+    private void PinsOptions(ClawStack card)
+    {
+        var field = new ClawTextField { PlaceholderText = L.Text("pin_shortcut_off") };
+        field.Editor.ReadOnly = true; field.Editor.ShortcutsEnabled = false;
+        field.AccessibleName = L.Text("pin_shortcut");
+        void Show() => field.Text = pinShortcut.Text();
+        Show();
+        field.Editor.KeyDown += (_, e) =>
+        {
+            e.SuppressKeyPress = true; e.Handled = true;
+            if (e.KeyCode is Keys.ShiftKey or Keys.ControlKey or Keys.Menu or Keys.LWin or Keys.RWin or Keys.Tab) { e.SuppressKeyPress = e.KeyCode != Keys.Tab; return; }
+            bool win = (GetKeyState(0x5B) & 0x8000) != 0 || (GetKeyState(0x5C) & 0x8000) != 0;
+            int modifiers = (e.Control ? PinHotkey.Control : 0) | (e.Alt ? PinHotkey.Alt : 0) | (e.Shift ? PinHotkey.Shift : 0) | (win ? PinHotkey.Win : 0);
+            if (modifiers == 0 && e.KeyCode is Keys.Back or Keys.Delete) { pinShortcut = new PinHotkey(0, 0); Show(); Dirty(false); return; }
+            var chosen = new PinHotkey(modifiers, (int)e.KeyCode);
+            // A shortcut needs Ctrl, Alt or Win, so typing never starts a pin.
+            if (!chosen.IsValid) { status.Text = L.Text("pin_shortcut_needs_modifier"); return; }
+            pinShortcut = chosen; Show(); Dirty(false);
+        };
+        var reset = new ClawButton { Text = L.Text("pin_shortcut_reset") };
+        reset.Click += (_, _) => { pinShortcut = PinHotkey.Default; Show(); Dirty(false); };
+        card.Add(Caption(L.Text("pin_shortcut")));
+        card.Add(Row(0, (field, 260), (reset, 160)));
+        card.Add(Note(L.Text("pin_shortcut_note")));
+        // Said here too, not only after a save: the shortcut may have been taken since ClawPal started.
+        if (connection.Pins.HotkeyTaken && pinShortcut == config.PinShortcut)
+        {
+            var taken = Note(L.Text("pin_shortcut_in_use", pinShortcut.Text())); taken.ForeColor = ClawTheme.Warning; card.Add(taken);
+        }
+    }
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern short GetKeyState(int key);
     /* Synced lyrics: off until asked for, with what it sends and to whom said beside the switch. */
     private void LyricsOptions(ClawStack card)
     {
@@ -620,11 +658,14 @@ internal sealed partial class SettingsForm : ClawWindow
         {
             draft.Validate(); shortcutDeck.Validate();
             if (preview) { deviceDirty = pcDirty = shortcutsDirty = false; status.Text = L.Text("preview_only_no_settings_changed"); SetMoment("happy"); return; }
-            if (pcDirty) { Startup.Set(startup); config.TrackFps = fps; config.SetAutoOpen(auto); config.Paused = paused; config.ClaudeLiveUsage = claudeLive; config.SyncedLyrics = lyricsOn; config.LyricsAutoOpen = lyricsAuto; config.LyricsOffsetMs = lyricsOffset; config.CompanionLanguage = pcLanguage; config.Save(); L.SetLanguage(pcLanguage); connection.SetAutoOpen(auto); connection.SetPaused(paused); pcDirty = false; }
+            if (pcDirty) { Startup.Set(startup); config.TrackFps = fps; config.SetAutoOpen(auto); config.Paused = paused; config.ClaudeLiveUsage = claudeLive; config.SyncedLyrics = lyricsOn; config.LyricsAutoOpen = lyricsAuto; config.LyricsOffsetMs = lyricsOffset; config.CompanionLanguage = pcLanguage; config.PinHotkey = pinShortcut == PinHotkey.Default ? null : pinShortcut; config.Save(); L.SetLanguage(pcLanguage); connection.SetAutoOpen(auto); connection.SetPaused(paused); pcDirty = false;
+                if (PinShortcutChanged?.Invoke() == false) pinTaken = true; }
             if (shortcutsDirty) { config.SetShortcuts(shortcutDeck); connection.ShortcutsChanged(); shortcutsDirty = false; }
             if (deviceDirty) { config.SetDisplaySettings(draft); deviceDirty = false; }
             if (config.SettingsPending) { using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(16)); await wireless.SyncAsync(timeout.Token); }
-            status.Text = L.Text("saved_your_desk_your_way"); SetMoment("happy");
+            // Saved, but another app already owns the pin shortcut: say so rather than fail silently.
+            if (pinTaken) { status.Text = L.Text("pin_shortcut_taken", pinShortcut.Text()); SetMoment("error"); pinTaken = false; }
+            else { status.Text = L.Text("saved_your_desk_your_way"); SetMoment("happy"); }
         }
         catch (Exception e) { status.Text = config.SettingsPending ? L.Text("saved_on_this_pc") + DeviceSettingsClient.FailureMessage(e) : e.Message; SetMoment(e is ArgumentException ? "error" : null); }
         finally { saving = false; save.Enabled = deviceDirty || pcDirty; }
