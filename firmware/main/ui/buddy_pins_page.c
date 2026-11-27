@@ -19,42 +19,49 @@
 /* Upscaling a small selection stops at three times, where screenshots still read. */
 #define MAX_ZOOM (3 * LV_IMG_ZOOM_NONE)
 
-/* One pin's newest JPEG, kept until the PC stops listing the pin. */
+/* One pin's JPEG, kept until the PC stops listing the pin. */
 typedef struct {
     uint8_t id;
     bool listed;
-    uint32_t frame, arrived;
+    uint32_t serial, arrived;
     uint8_t *jpeg;
     size_t length;
 } slot_t;
 
-/* The page: a heading with the pin's name, a LIVE badge, page dots and the remove button, then
- * the picture's well with arrows either side. Tapping the picture switches between fitting it to
- * the well and showing it pixel for pixel, where a drag pans it. */
+/* A decoded picture: scaled to fit the well, or every pixel of the JPEG for 1:1 viewing. */
+typedef struct {
+    lv_color_t *pixels;
+    uint16_t width, height;
+    bool full;
+} picture_t;
+
+typedef enum { CONFIRM_ONE, CONFIRM_ALL } confirm_kind_t;
+
+/* The page: the pin's name with Remove all and remove beside it, then the picture's well with
+ * arrows either side and page dots at its foot. Tapping the picture switches between fitting it
+ * to the well and showing it pixel for pixel, where a drag pans it. */
 static struct {
-    lv_obj_t *page, *title, *badge, *badge_text, *subtitle, *dots[BUDDY_PINS], *remove;
-    lv_obj_t *well, *viewport, *image, *arrows[2], *status, *status_text, *scale_chip;
+    lv_obj_t *page, *title, *remove, *remove_all, *remove_all_text;
+    lv_obj_t *well, *viewport, *image, *arrows[2], *dots_pill, *dots[BUDDY_PINS], *scale_chip;
     lv_obj_t *message, *message_mark, *message_title, *message_body;
-    lv_obj_t *confirm, *confirm_card, *confirm_title, *confirm_body, *confirm_keep, *confirm_remove;
-    int header, well_w, well_h, viewport_w, viewport_h, margin, title_y, remove_x, remove_y, button, badge_w;
+    lv_obj_t *confirm, *confirm_title, *confirm_body;
+    int viewport_w, viewport_h, margin, remove_x, remove_all_w;
     buddy_pins_t pins;          /* as telemetry says, less pins removed here and not yet gone there */
-    bool connected, visible, full, gestured;
+    bool connected, visible, full, gestured, clear_pending;
+    confirm_kind_t confirming;
     uint8_t selected;           /* id on screen; 0 picks the first */
     uint8_t hidden[BUDDY_PINS]; /* removed here; hidden until telemetry drops them */
     uint8_t remove_pending;     /* a pin_remove the PC has not been sent yet */
-    uint16_t reported;          /* the pin_view the PC last heard; 0 is also what it assumes on connect */
     slot_t slots[BUDDY_PINS];
-    buddy_pin_picture_t picture;
+    uint32_t serial;
+    picture_t picture;
     lv_img_dsc_t dsc[2];
     unsigned dsc_index;
-    uint32_t shown_frame;
-    uint8_t shown_id;           /* the slot whose picture is decoded now */
+    uint32_t shown_serial;
+    uint8_t shown_id;           /* the pin whose picture is decoded now */
     buddy_pins_send_t send;
     char status_line[48];
 } pp;
-
-/* Read by the network task without the LVGL lock. */
-static volatile uint32_t showing_key;
 
 static lv_obj_t *box(lv_obj_t *parent, int x, int y, int w, int h)
 {
@@ -91,26 +98,31 @@ static void set_text(lv_obj_t *obj, const char *value)
     if (obj && strcmp(lv_label_get_text(obj), value)) lv_label_set_text(obj, value);
 }
 
-static lv_obj_t *round_button(lv_obj_t *parent, int size, const char *symbol, const lv_font_t *font, lv_event_cb_t clicked, void *data)
+/* A filled control on the page's surface: round, or square in square looks. */
+static lv_obj_t *button(lv_obj_t *parent, int w, int h, lv_event_cb_t clicked, void *data)
 {
-    lv_obj_t *button = box(parent, 0, 0, size, size);
-    lv_obj_add_flag(button, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_set_ext_click_area(button, 8);
-    lv_obj_set_style_radius(button, buddy_theme_round(LV_RADIUS_CIRCLE), 0);
-    lv_obj_set_style_bg_color(button, lv_color_hex(BUDDY_COLOR_SURFACE), 0);
-    lv_obj_set_style_bg_opa(button, LV_OPA_COVER, 0);
-    lv_obj_set_style_bg_color(button, lv_color_hex(BUDDY_COLOR_PRESSED), LV_STATE_PRESSED);
+    lv_obj_t *obj = box(parent, 0, 0, w, h);
+    lv_obj_add_flag(obj, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_ext_click_area(obj, 8);
+    lv_obj_set_style_radius(obj, buddy_theme_round(LV_RADIUS_CIRCLE), 0);
+    lv_obj_set_style_bg_color(obj, lv_color_hex(BUDDY_COLOR_SURFACE), 0);
+    lv_obj_set_style_bg_opa(obj, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_color(obj, lv_color_hex(BUDDY_COLOR_PRESSED), LV_STATE_PRESSED);
     if (buddy_theme.outlined_cards) {
-        lv_obj_set_style_border_width(button, 1, 0);
-        lv_obj_set_style_border_color(button, lv_color_hex(BUDDY_COLOR_RULE), 0);
+        lv_obj_set_style_border_width(obj, 1, 0);
+        lv_obj_set_style_border_color(obj, lv_color_hex(BUDDY_COLOR_RULE), 0);
     }
-    lv_obj_t *mark = lv_label_create(button);
-    lv_obj_set_style_text_font(mark, font, 0);
-    lv_obj_set_style_text_color(mark, lv_color_hex(BUDDY_COLOR_TEXT), 0);
-    lv_label_set_text(mark, symbol);
-    lv_obj_center(mark);
-    lv_obj_add_event_cb(button, clicked, LV_EVENT_CLICKED, data);
-    return button;
+    lv_obj_add_event_cb(obj, clicked, LV_EVENT_CLICKED, data);
+    return obj;
+}
+
+static lv_obj_t *centered(lv_obj_t *parent, const char *text, const lv_font_t *font, uint32_t ink, int w)
+{
+    lv_obj_t *obj = label(parent, 0, 0, w, font, ink);
+    lv_obj_set_style_text_align(obj, LV_TEXT_ALIGN_CENTER, 0);
+    lv_label_set_text(obj, text);
+    lv_obj_center(obj);
+    return obj;
 }
 
 /* ---------- Decoding ---------- */
@@ -143,17 +155,8 @@ static int jpeg_output(JDEC *decoder, void *bitmap, JRECT *rect)
     return 1;
 }
 
-/* The picture well's inner size, fixed per screen; the fit picture is scaled into it. */
-static void viewport_size(int *w, int *h)
-{
-    const int f = buddy_theme_frame(), side = f ? f + 6 : WIDE ? 12 : TINY ? 4 : 8;
-    const int header = WIDE ? 66 : TINY ? 30 : 58, pad = TINY ? 2 : 4;
-    *w = WIDTH - 2 * side - 2 * pad;
-    *h = BODY - header - (f ? 4 : TINY ? 3 : 6) - 2 * pad;
-}
-
 /* Averages each block of source pixels into one: a box filter, the sharpest way down that
- * still keeps thin text from flickering between frames. */
+ * still keeps thin text legible. */
 static lv_color_t *shrink(const lv_color_t *source, unsigned w, unsigned h, unsigned fw, unsigned fh)
 {
     lv_color_t *out = heap_caps_malloc((size_t)fw * fh * sizeof(lv_color_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
@@ -178,10 +181,10 @@ static lv_color_t *shrink(const lv_color_t *source, unsigned w, unsigned h, unsi
     return out;
 }
 
-bool buddy_pin_decode(const uint8_t *jpeg, size_t length, uint8_t id, bool full, buddy_pin_picture_t *out)
+/* Decodes into PSRAM, scaled down to the well unless `full` asks for every pixel. */
+static bool decode(const uint8_t *jpeg, size_t length, bool full, picture_t *out)
 {
     memset(out, 0, sizeof(*out));
-    if (!jpeg || !length) return false;
     void *pool = malloc(4096);
     if (!pool) return false;
     JDEC decoder;
@@ -197,12 +200,10 @@ bool buddy_pin_decode(const uint8_t *jpeg, size_t length, uint8_t id, bool full,
     free(pool);
     if (!ok) { free(pixels); return false; }
     unsigned w = decoder.width, h = decoder.height;
-    int vw, vh;
-    viewport_size(&vw, &vh);
-    if (!full && (w > (unsigned)vw || h > (unsigned)vh)) {
+    if (!full && (w > (unsigned)pp.viewport_w || h > (unsigned)pp.viewport_h)) {
         /* Scale to fit, keeping the shape; the full picture is only needed for 1:1. */
-        unsigned fw = (unsigned)vw, fh = (unsigned)((uint64_t)h * (unsigned)vw / w);
-        if (fh > (unsigned)vh) { fh = (unsigned)vh; fw = (unsigned)((uint64_t)w * (unsigned)vh / h); }
+        unsigned fw = (unsigned)pp.viewport_w, fh = (unsigned)((uint64_t)h * (unsigned)pp.viewport_w / w);
+        if (fh > (unsigned)pp.viewport_h) { fh = (unsigned)pp.viewport_h; fw = (unsigned)((uint64_t)w * (unsigned)pp.viewport_h / h); }
         if (!fw) fw = 1;
         if (!fh) fh = 1;
         lv_color_t *small = shrink(pixels, w, h, fw, fh);
@@ -210,15 +211,8 @@ bool buddy_pin_decode(const uint8_t *jpeg, size_t length, uint8_t id, bool full,
         if (!small) return false;
         pixels = small; w = fw; h = fh;
     }
-    *out = (buddy_pin_picture_t){ .pixels = pixels, .width = (uint16_t)w, .height = (uint16_t)h, .id = id, .full = full };
+    *out = (picture_t){ .pixels = pixels, .width = (uint16_t)w, .height = (uint16_t)h, .full = full };
     return true;
-}
-
-void buddy_pin_picture_free(buddy_pin_picture_t *picture)
-{
-    if (!picture) return;
-    free(picture->pixels);
-    memset(picture, 0, sizeof(*picture));
 }
 
 /* ---------- The store ---------- */
@@ -241,6 +235,18 @@ static bool listed(uint8_t id)
     return false;
 }
 
+static bool is_hidden(uint8_t id)
+{
+    for (unsigned h = 0; h < BUDDY_PINS; ++h) if (pp.hidden[h] == id) return true;
+    return false;
+}
+
+static void hide(uint8_t id)
+{
+    if (is_hidden(id)) return;
+    for (unsigned h = 0; h < BUDDY_PINS; ++h) if (!pp.hidden[h]) { pp.hidden[h] = id; return; }
+}
+
 /* ---------- Showing a pin ---------- */
 
 static const buddy_pin_t *current(void)
@@ -258,15 +264,15 @@ static int current_index(void)
 
 static void drop_picture(void)
 {
-    if (pp.image) lv_img_set_src(pp.image, NULL);
-    buddy_pin_picture_free(&pp.picture);
+    if (pp.image) { lv_img_set_src(pp.image, NULL); visible(pp.image, false); }
+    free(pp.picture.pixels);
+    memset(&pp.picture, 0, sizeof(pp.picture));
     pp.shown_id = 0;
-    pp.shown_frame = 0;
+    pp.shown_serial = 0;
 }
 
-static void place_picture(bool keep_scroll)
+static void place_picture(void)
 {
-    if (!pp.picture.pixels) { visible(pp.image, false); return; }
     lv_img_dsc_t *dsc = &pp.dsc[pp.dsc_index ^= 1];
     memset(dsc, 0, sizeof(*dsc));
     dsc->header.cf = LV_IMG_CF_TRUE_COLOR;
@@ -284,8 +290,7 @@ static void place_picture(bool keep_scroll)
         lv_obj_set_pos(pp.image, w < pp.viewport_w ? (pp.viewport_w - w) / 2 : 0, h < pp.viewport_h ? (pp.viewport_h - h) / 2 : 0);
         lv_obj_add_flag(pp.viewport, LV_OBJ_FLAG_SCROLLABLE);
         lv_obj_update_layout(pp.viewport);
-        if (!keep_scroll) lv_obj_scroll_to(pp.viewport, w > pp.viewport_w ? (w - pp.viewport_w) / 2 : 0,
-                                           h > pp.viewport_h ? (h - pp.viewport_h) / 2 : 0, LV_ANIM_OFF);
+        lv_obj_scroll_to(pp.viewport, w > pp.viewport_w ? (w - pp.viewport_w) / 2 : 0, h > pp.viewport_h ? (h - pp.viewport_h) / 2 : 0, LV_ANIM_OFF);
     } else {
         lv_obj_scroll_to(pp.viewport, 0, 0, LV_ANIM_OFF);
         lv_obj_clear_flag(pp.viewport, LV_OBJ_FLAG_SCROLLABLE);
@@ -303,52 +308,30 @@ static void place_picture(bool keep_scroll)
     lv_obj_invalidate(pp.viewport);
 }
 
-static void publish_showing(void)
-{
-    const buddy_pin_t *pin = current();
-    showing_key = pin && pp.visible ? ((uint32_t)pp.full << 8) | pin->id : 0;
-}
-
 /* Decodes the pin on screen from its stored JPEG when what is shown isn't it. */
-static void ensure_picture(void)
+static void ensure_picture(const buddy_pin_t *pin)
 {
-    const buddy_pin_t *pin = current();
-    publish_showing();
-    if (!pin) { drop_picture(); return; }
-    /* A hidden page keeps what it had and decodes once it is shown again. */
-    if (!pp.visible) return;
     slot_t *slot = slot_for(pin->id);
     if (!slot) { drop_picture(); return; }
-    if (pp.shown_id == pin->id && pp.shown_frame == slot->frame && pp.picture.pixels && pp.picture.full == pp.full) return;
-    bool same_pin = pp.shown_id == pin->id && pp.picture.full == pp.full;
-    buddy_pin_picture_t fresh;
-    if (!buddy_pin_decode(slot->jpeg, slot->length, pin->id, pp.full, &fresh)) { drop_picture(); return; }
+    /* A hidden page keeps what it had and decodes once it is shown again. */
+    if (!pp.visible) return;
+    if (pp.shown_id == pin->id && pp.shown_serial == slot->serial && pp.picture.pixels && pp.picture.full == pp.full) return;
+    picture_t fresh;
+    if (!decode(slot->jpeg, slot->length, pp.full, &fresh)) { drop_picture(); return; }
     lv_img_set_src(pp.image, NULL);
-    buddy_pin_picture_free(&pp.picture);
+    free(pp.picture.pixels);
     pp.picture = fresh;
     pp.shown_id = pin->id;
-    pp.shown_frame = slot->frame;
-    place_picture(same_pin);
+    pp.shown_serial = slot->serial;
+    place_picture();
 }
 
-static void report_view(void)
+/* Removals reach the PC as soon as the link is free; until then they wait here. */
+static void report(void)
 {
-    const buddy_pin_t *pin = current();
-    uint16_t want = pin && pp.visible ? pin->id : 0;
-    if (pp.remove_pending && pp.send && pp.connected && pp.send("pin_remove", pp.remove_pending)) pp.remove_pending = 0;
-    if (want == pp.reported || !pp.send || !pp.connected || !pp.pins.present) return;
-    if (pp.send("pin_view", want)) pp.reported = want;
-}
-
-static const char *state_line(const buddy_pin_t *pin)
-{
-    switch (pin->state) {
-    case BUDDY_PIN_PAUSED: return BT(BT_PIN_PAUSED);
-    case BUDDY_PIN_CLOSED: return BT(BT_PIN_CLOSED);
-    case BUDDY_PIN_BLOCKED: return BT(BT_PIN_BLOCKED_SHORT);
-    case BUDDY_PIN_WAITING: return BT(BT_PIN_WAITING);
-    default: return pin->live ? BT(BT_PIN_LIVE_LINE) : BT(BT_PIN_SNAPSHOT);
-    }
+    if (!pp.send || !pp.connected) return;
+    if (pp.clear_pending && pp.send("pin_clear", 0)) pp.clear_pending = false;
+    if (!pp.clear_pending && pp.remove_pending && pp.send("pin_remove", pp.remove_pending)) pp.remove_pending = 0;
 }
 
 static void show_message(bool show, const char *title, const char *body, bool mark)
@@ -365,13 +348,11 @@ static void refresh(void)
     if (!pp.page) return;
     const buddy_pin_t *pin = current();
     const int index = current_index();
-    const bool have = pin != NULL;
-    visible(pp.title, have); visible(pp.subtitle, have && !TINY); visible(pp.remove, have);
-    visible(pp.well, have);
-    for (unsigned i = 0; i < BUDDY_PINS; ++i) visible(pp.dots[i], have && pp.pins.count > 1 && i < pp.pins.count);
+    const bool have = pin != NULL, several = pp.pins.count > 1;
+    visible(pp.title, have); visible(pp.remove, have); visible(pp.well, have);
+    visible(pp.remove_all, have && several);
     if (!have) {
         drop_picture();
-        visible(pp.badge, false);
         visible(pp.confirm, false);
         char body[192];
         if (!pp.connected) show_message(true, BT(BT_PINS_OFFLINE_TITLE), BT(BT_PINS_OFFLINE_BODY), false);
@@ -380,57 +361,34 @@ static void refresh(void)
             else snprintf(body, sizeof(body), "%s", BT(BT_PINS_EMPTY_BODY_TRAY));
             show_message(true, BT(BT_PINS_EMPTY_TITLE), body, true);
         }
-        publish_showing();
-        report_view();
+        report();
         return;
     }
     show_message(false, "", "", false);
     pp.selected = pin->id;
-    set_text(pp.subtitle, state_line(pin));
-    /* LIVE reads in the accent while frames flow; a paused, closed or blocked live pin says so instead. */
-    const bool flowing = pin->live && pin->state == BUDDY_PIN_OK;
-    visible(pp.badge, pin->live);
-    lv_obj_set_style_bg_color(pp.badge, lv_color_hex(flowing ? BUDDY_COLOR_ACCENT : BUDDY_COLOR_RULE), 0);
-    lv_obj_set_style_text_color(pp.badge_text, lv_color_hex(flowing ? (buddy_theme.cased ? BUDDY_COLOR_FRAME_INK : BUDDY_COLOR_BG) : BUDDY_COLOR_MUTED), 0);
-    for (unsigned i = 0; i < pp.pins.count && i < BUDDY_PINS; ++i) {
-        bool on = (int)i == index;
-        lv_obj_set_style_bg_color(pp.dots[i], lv_color_hex(on ? BUDDY_COLOR_ACCENT : BUDDY_COLOR_RULE), 0);
-    }
-    /* Dots end just left of the remove button, newest pin last. */
-    const int dot = TINY ? 6 : 8, gap = TINY ? 6 : 8;
-    int dots_w = pp.pins.count > 1 ? (int)pp.pins.count * dot + ((int)pp.pins.count - 1) * gap : 0;
-    int x = pp.remove_x - (TINY ? 8 : 16) - dots_w, y = pp.remove_y + (pp.button - dot) / 2;
-    for (unsigned i = 0; i < pp.pins.count && i < BUDDY_PINS; ++i) lv_obj_set_pos(pp.dots[i], x + (int)i * (dot + gap), y);
-    /* The name takes the room left between the margin and the dots, less the badge after it. */
-    const int badge_gap = TINY ? 6 : 10, badge_w = pin->live ? pp.badge_w + badge_gap : 0;
-    int title_w = x - (TINY ? 6 : 12) - pp.margin - badge_w;
-    lv_point_t size;
-    lv_txt_get_size(&size, pin->name, lv_obj_get_style_text_font(pp.title, 0), 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
-    if (size.x + 2 < title_w) title_w = size.x + 2;
-    if (title_w < 24) title_w = 24;
-    lv_obj_set_width(pp.title, title_w);
-    lv_obj_set_width(pp.subtitle, x - (TINY ? 6 : 12) - pp.margin);
+    /* The name takes the room left of Remove all and the remove button. */
+    int right = pp.remove_x - (TINY ? 6 : 12) - (several ? pp.remove_all_w + (TINY ? 6 : 10) : 0);
+    lv_obj_set_width(pp.title, right - pp.margin);
     lv_label_set_text(pp.title, pin->name);
-    /* The badge follows the name, however long the name turns out. */
-    lv_obj_set_pos(pp.badge, pp.margin + title_w + badge_gap - 2, pp.title_y + (TINY ? 1 : WIDE ? 5 : 3));
-    visible(pp.arrows[0], pp.pins.count > 1);
-    visible(pp.arrows[1], pp.pins.count > 1);
-    ensure_picture();
-    const bool picture = pp.picture.pixels && pp.shown_id == pin->id;
-    /* Without a picture the well explains why; with one, a pill on it says what changed. */
-    const char *note = pin->state == BUDDY_PIN_PAUSED ? BT(BT_PIN_PAUSED_NOTE) : pin->state == BUDDY_PIN_CLOSED ? BT(BT_PIN_CLOSED_NOTE) :
-        pin->state == BUDDY_PIN_BLOCKED ? BT(BT_PIN_BLOCKED_TITLE) : NULL;
-    visible(pp.status, picture && note);
-    if (picture && note) set_text(pp.status_text, note);
-    if (!picture) {
-        bool blocked = pin->state == BUDDY_PIN_BLOCKED;
-        visible(pp.message, true);
-        visible(pp.message_mark, false);
-        set_text(pp.message_title, blocked ? BT(BT_PIN_BLOCKED_TITLE) : pin->state == BUDDY_PIN_CLOSED ? BT(BT_PIN_CLOSED_NOTE) : BT(BT_PIN_WAITING));
-        set_text(pp.message_body, blocked ? BT(BT_PIN_BLOCKED_BODY) : "");
+    lv_obj_set_x(pp.remove_all, pp.remove_x - (TINY ? 6 : 10) - pp.remove_all_w);
+    /* Page dots sit in a small pill at the foot of the picture. */
+    visible(pp.dots_pill, several);
+    visible(pp.arrows[0], several);
+    visible(pp.arrows[1], several);
+    const int dot = TINY ? 6 : 8, gap = TINY ? 6 : 8, pad = TINY ? 8 : 10;
+    if (several) {
+        lv_obj_set_width(pp.dots_pill, (int)pp.pins.count * dot + ((int)pp.pins.count - 1) * gap + 2 * pad);
+        lv_obj_align(pp.dots_pill, LV_ALIGN_BOTTOM_MID, 0, TINY ? -6 : -10);
     }
-    visible(pp.scale_chip, picture && pp.full);
-    report_view();
+    for (unsigned i = 0; i < BUDDY_PINS; ++i) {
+        visible(pp.dots[i], several && i < pp.pins.count);
+        lv_obj_set_pos(pp.dots[i], pad + (int)i * (dot + gap), ((TINY ? 16 : 22) - dot) / 2);
+        lv_obj_set_style_bg_color(pp.dots[i], lv_color_hex((int)i == index ? BUDDY_COLOR_ACCENT : BUDDY_COLOR_MUTED), 0);
+        lv_obj_set_style_bg_opa(pp.dots[i], (int)i == index ? LV_OPA_COVER : LV_OPA_60, 0);
+    }
+    ensure_picture(pin);
+    visible(pp.scale_chip, pp.picture.pixels && pp.shown_id == pin->id && pp.full);
+    report();
 }
 
 static void step(int direction)
@@ -464,17 +422,23 @@ static void viewport_event(lv_event_t *event)
     }
 }
 
-static void remove_clicked(lv_event_t *event)
+/* One dialog asks before either removal: this pin, or all of them. */
+static void ask(confirm_kind_t kind)
 {
-    (void)event;
     const buddy_pin_t *pin = current();
     if (!pin) return;
+    pp.confirming = kind;
     char body[160];
-    snprintf(body, sizeof(body), BT(BT_PIN_REMOVE_BODY_S), pin->name);
+    if (kind == CONFIRM_ONE) snprintf(body, sizeof(body), BT(BT_PIN_REMOVE_BODY_S), pin->name);
+    else snprintf(body, sizeof(body), BT(BT_PINS_REMOVE_ALL_BODY_U), (unsigned)pp.pins.count);
+    set_text(pp.confirm_title, BT(kind == CONFIRM_ONE ? BT_PIN_REMOVE_TITLE : BT_PINS_REMOVE_ALL_TITLE));
     set_text(pp.confirm_body, body);
     visible(pp.confirm, true);
     lv_obj_move_foreground(pp.confirm);
 }
+
+static void remove_clicked(lv_event_t *event) { (void)event; ask(CONFIRM_ONE); }
+static void remove_all_clicked(lv_event_t *event) { (void)event; ask(CONFIRM_ALL); }
 
 static void confirm_clicked(lv_event_t *event)
 {
@@ -482,36 +446,42 @@ static void confirm_clicked(lv_event_t *event)
     visible(pp.confirm, false);
     const buddy_pin_t *pin = current();
     if (!remove || !pin) return;
-    uint8_t id = pin->id;
-    for (unsigned i = 0; i < BUDDY_PINS; ++i) if (!pp.hidden[i]) { pp.hidden[i] = id; break; }
-    slot_t *slot = slot_for(id);
-    if (slot) slot_clear(slot);
     drop_picture();
-    /* It leaves at once here; the PC hears as soon as the link is free. */
-    int index = current_index();
-    memmove(&pp.pins.items[index], &pp.pins.items[index + 1], (pp.pins.count - index - 1) * sizeof(buddy_pin_t));
-    --pp.pins.count;
-    pp.selected = pp.pins.count ? pp.pins.items[index < pp.pins.count ? index : pp.pins.count - 1].id : 0;
     pp.full = false;
-    pp.remove_pending = id;
+    if (pp.confirming == CONFIRM_ALL) {
+        /* Everything leaves at once here; the PC hears as soon as the link is free. */
+        for (unsigned i = 0; i < pp.pins.count; ++i) hide(pp.pins.items[i].id);
+        for (unsigned i = 0; i < BUDDY_PINS; ++i) if (pp.slots[i].jpeg) slot_clear(&pp.slots[i]);
+        pp.pins.count = 0;
+        pp.selected = 0;
+        pp.remove_pending = 0;
+        pp.clear_pending = true;
+    } else {
+        uint8_t id = pin->id;
+        hide(id);
+        slot_t *slot = slot_for(id);
+        if (slot) slot_clear(slot);
+        int index = current_index();
+        memmove(&pp.pins.items[index], &pp.pins.items[index + 1], (pp.pins.count - index - 1) * sizeof(buddy_pin_t));
+        --pp.pins.count;
+        pp.selected = pp.pins.count ? pp.pins.items[index < pp.pins.count ? index : pp.pins.count - 1].id : 0;
+        pp.remove_pending = id;
+    }
     refresh();
 }
 
 static lv_obj_t *confirm_button(lv_obj_t *parent, const char *text, bool primary, int x, int y, int w, int h)
 {
-    lv_obj_t *button = box(parent, x, y, w, h);
-    lv_obj_add_flag(button, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_set_style_radius(button, buddy_theme_round(LV_RADIUS_CIRCLE), 0);
-    lv_obj_set_style_bg_opa(button, LV_OPA_COVER, 0);
-    lv_obj_set_style_bg_color(button, lv_color_hex(primary ? BUDDY_COLOR_ACCENT : BUDDY_COLOR_PRESSED), 0);
-    lv_obj_set_style_bg_color(button, lv_color_hex(primary ? BUDDY_COLOR_PRESSED : BUDDY_COLOR_RULE), LV_STATE_PRESSED);
-    lv_obj_t *caption = label(button, 0, 0, w - 12, TINY ? &buddy_language_font_16 : &buddy_language_font_20,
-                              primary ? (buddy_theme.cased ? BUDDY_COLOR_FRAME_INK : BUDDY_COLOR_BG) : BUDDY_COLOR_TEXT);
-    lv_obj_set_style_text_align(caption, LV_TEXT_ALIGN_CENTER, 0);
-    lv_label_set_text(caption, text);
-    lv_obj_center(caption);
-    lv_obj_add_event_cb(button, confirm_clicked, LV_EVENT_CLICKED, primary ? (void *)1 : NULL);
-    return button;
+    lv_obj_t *obj = box(parent, x, y, w, h);
+    lv_obj_add_flag(obj, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_style_radius(obj, buddy_theme_round(LV_RADIUS_CIRCLE), 0);
+    lv_obj_set_style_bg_opa(obj, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_color(obj, lv_color_hex(primary ? BUDDY_COLOR_ACCENT : BUDDY_COLOR_PRESSED), 0);
+    lv_obj_set_style_bg_color(obj, lv_color_hex(primary ? BUDDY_COLOR_PRESSED : BUDDY_COLOR_RULE), LV_STATE_PRESSED);
+    centered(obj, text, TINY ? &buddy_language_font_16 : &buddy_language_font_20,
+             primary ? (buddy_theme.cased ? BUDDY_COLOR_FRAME_INK : BUDDY_COLOR_BG) : BUDDY_COLOR_TEXT, w - 12);
+    lv_obj_add_event_cb(obj, confirm_clicked, LV_EVENT_CLICKED, primary ? (void *)1 : NULL);
+    return obj;
 }
 
 /* The empty state's mark: the corners of a selection drawn over a screen, the PC app's own gesture. */
@@ -548,52 +518,38 @@ static void retry_timer(lv_timer_t *timer)
     /* Pictures for pins telemetry never named are dropped, so a stray upload can't hold memory. */
     for (unsigned i = 0; i < BUDDY_PINS; ++i)
         if (pp.slots[i].jpeg && !pp.slots[i].listed && lv_tick_elaps(pp.slots[i].arrived) > UNLISTED_MS) slot_clear(&pp.slots[i]);
-    report_view();
+    report();
 }
 
 lv_obj_t *buddy_pins_page_create(lv_obj_t *parent)
 {
     pp.page = box(parent, 0, 0, WIDTH, BODY);
     const int f = buddy_theme_frame();
-    const int margin = f ? f + 12 : WIDE ? 24 : TINY ? 8 : 16;
+    const int margin = pp.margin = f ? f + 12 : WIDE ? 24 : TINY ? 8 : 16;
     const int side = f ? f + 6 : WIDE ? 12 : TINY ? 4 : 8;
-    pp.header = WIDE ? 66 : TINY ? 30 : 58;
-    const int button = WIDE ? 44 : TINY ? 28 : 40;
+    const int header = WIDE ? 62 : TINY ? 32 : 54;
+    const int size = WIDE ? 44 : TINY ? 28 : 40, top = f + (header - size) / 2 - (TINY ? 1 : 2);
     const lv_font_t *title_font = WIDE ? &buddy_language_font_24 : TINY ? &buddy_language_font_16 : &buddy_language_font_20;
+    const lv_font_t *icon_font = TINY ? &buddy_language_font_16 : &buddy_language_font_20;
 
-    pp.margin = margin; pp.button = button; pp.title_y = f + (WIDE ? 8 : TINY ? 5 : 6);
-    pp.remove_x = WIDTH - margin - button; pp.remove_y = f + (WIDE ? 11 : TINY ? 1 : 9);
-    pp.remove = round_button(pp.page, button, LV_SYMBOL_TRASH, TINY ? &buddy_language_font_16 : &buddy_language_font_20, remove_clicked, NULL);
-    lv_obj_set_pos(pp.remove, pp.remove_x, pp.remove_y);
-    for (unsigned i = 0; i < BUDDY_PINS; ++i) {
-        pp.dots[i] = box(pp.page, 0, 0, TINY ? 6 : 8, TINY ? 6 : 8);
-        lv_obj_set_style_radius(pp.dots[i], buddy_theme_round(LV_RADIUS_CIRCLE), 0);
-        lv_obj_set_style_bg_opa(pp.dots[i], LV_OPA_COVER, 0);
-    }
-    /* Room for the name: up to the dots of a full set of pins, less the badge. */
-    const int dots_room = BUDDY_PINS * (TINY ? 12 : 16) + (TINY ? 8 : 16);
-    const int badge_room = WIDE ? 104 : TINY ? 72 : 92;
-    pp.title = label(pp.page, margin, pp.title_y, WIDTH - 2 * margin - button - dots_room - badge_room, title_font, BUDDY_COLOR_TEXT);
+    pp.remove_x = WIDTH - margin - size;
+    pp.remove = button(pp.page, size, size, remove_clicked, NULL);
+    lv_obj_set_pos(pp.remove, pp.remove_x, top);
+    centered(pp.remove, LV_SYMBOL_TRASH, icon_font, BUDDY_COLOR_TEXT, size);
+    /* Remove all: a pill as wide as its words in the display's language. */
+    const lv_font_t *pill_font = TINY ? &buddy_language_font_14 : &buddy_language_font_16;
+    lv_point_t words;
+    lv_txt_get_size(&words, BT(BT_PINS_REMOVE_ALL), pill_font, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    pp.remove_all_w = words.x + (TINY ? 16 : 32);
+    pp.remove_all = button(pp.page, pp.remove_all_w, size, remove_all_clicked, NULL);
+    lv_obj_set_pos(pp.remove_all, pp.remove_x - (TINY ? 6 : 10) - pp.remove_all_w, top);
+    pp.remove_all_text = centered(pp.remove_all, BT(BT_PINS_REMOVE_ALL), pill_font, BUDDY_COLOR_TEXT, pp.remove_all_w);
+    pp.title = label(pp.page, margin, f + (header - lv_font_get_line_height(title_font)) / 2 - (TINY ? 0 : 2), WIDTH / 2, title_font, BUDDY_COLOR_TEXT);
     buddy_theme_heading(pp.title);
-    pp.subtitle = label(pp.page, margin, f + (WIDE ? 40 : 32), WIDTH - 2 * margin - button - dots_room, WIDE ? &buddy_language_font_16 : &buddy_language_font_14, BUDDY_COLOR_MUTED);
-    /* The badge is as wide as its word in the display's language, plus a little air. */
-    lv_point_t badge_size;
-    lv_txt_get_size(&badge_size, BT(BT_PIN_LIVE_BADGE), &buddy_language_font_14, 1, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
-    const int badge_w = pp.badge_w = badge_size.x + (TINY ? 12 : 18);
-    pp.badge = box(pp.page, 0, 0, badge_w, WIDE ? 22 : TINY ? 17 : 20);
-    lv_obj_set_style_radius(pp.badge, buddy_theme_round(LV_RADIUS_CIRCLE), 0);
-    lv_obj_set_style_bg_opa(pp.badge, LV_OPA_COVER, 0);
-    lv_obj_set_style_text_letter_space(pp.badge, 1, 0);
-    pp.badge_text = label(pp.badge, 0, 0, badge_w, &buddy_language_font_14, BUDDY_COLOR_BG);
-    lv_obj_set_style_text_letter_space(pp.badge_text, 1, 0);
-    lv_obj_set_style_text_align(pp.badge_text, LV_TEXT_ALIGN_CENTER, 0);
-    lv_label_set_text(pp.badge_text, BT(BT_PIN_LIVE_BADGE));
-    lv_obj_align(pp.badge_text, LV_ALIGN_CENTER, 0, 0);
 
     /* The well: a step darker than the page, the picture inset so its corners stay square. */
-    pp.well_w = WIDTH - 2 * side;
-    pp.well_h = BODY - pp.header - (f ? 4 : TINY ? 3 : 6);
-    pp.well = box(pp.page, side, pp.header, pp.well_w, pp.well_h);
+    const int well_w = WIDTH - 2 * side, well_h = BODY - header - (f ? 4 : TINY ? 3 : 6), pad = TINY ? 2 : 4;
+    pp.well = box(pp.page, side, header, well_w, well_h);
     lv_obj_set_style_bg_color(pp.well, lv_color_hex(BUDDY_COLOR_SURFACE), 0);
     lv_obj_set_style_bg_opa(pp.well, LV_OPA_COVER, 0);
     lv_obj_set_style_radius(pp.well, buddy_theme_round(TINY ? 6 : 10), 0);
@@ -601,8 +557,8 @@ lv_obj_t *buddy_pins_page_create(lv_obj_t *parent)
         lv_obj_set_style_border_width(pp.well, 1, 0);
         lv_obj_set_style_border_color(pp.well, lv_color_hex(BUDDY_COLOR_RULE), 0);
     }
-    viewport_size(&pp.viewport_w, &pp.viewport_h);
-    const int pad = TINY ? 2 : 4;
+    pp.viewport_w = well_w - 2 * pad;
+    pp.viewport_h = well_h - 2 * pad;
     pp.viewport = box(pp.well, pad, pad, pp.viewport_w, pp.viewport_h);
     lv_obj_add_flag(pp.viewport, LV_OBJ_FLAG_CLICKABLE);
     /* Swipes stop here rather than bubbling to the screen. */
@@ -619,49 +575,43 @@ lv_obj_t *buddy_pins_page_create(lv_obj_t *parent)
 
     const int arrow = WIDE ? 48 : TINY ? 32 : 40;
     for (unsigned i = 0; i < 2; ++i) {
-        pp.arrows[i] = round_button(pp.well, arrow, i ? LV_SYMBOL_RIGHT : LV_SYMBOL_LEFT, TINY ? &buddy_language_font_16 : &buddy_language_font_20,
-                                    arrow_clicked, (void *)(intptr_t)(i ? 1 : -1));
+        pp.arrows[i] = button(pp.well, arrow, arrow, arrow_clicked, (void *)(intptr_t)(i ? 1 : -1));
         lv_obj_set_style_bg_color(pp.arrows[i], lv_color_hex(BUDDY_COLOR_BG), 0);
         lv_obj_set_style_bg_opa(pp.arrows[i], LV_OPA_80, 0);
-        lv_obj_set_pos(pp.arrows[i], i ? pp.well_w - arrow - (TINY ? 4 : 10) : (TINY ? 4 : 10), (pp.well_h - arrow) / 2);
+        lv_obj_set_pos(pp.arrows[i], i ? well_w - arrow - (TINY ? 4 : 10) : (TINY ? 4 : 10), (well_h - arrow) / 2);
+        centered(pp.arrows[i], i ? LV_SYMBOL_RIGHT : LV_SYMBOL_LEFT, icon_font, BUDDY_COLOR_TEXT, arrow);
     }
 
-    /* A pill near the well's foot for a picture that stopped changing, and the 1:1 chip in its corner. */
-    const int status_w = pp.well_w - (WIDE ? 120 : TINY ? 12 : 24);
-    /* The pill grows a line when the note wraps on a narrow screen. */
-    pp.status = box(pp.well, 0, 0, status_w, LV_SIZE_CONTENT);
-    lv_obj_set_style_pad_ver(pp.status, TINY ? 4 : 7, 0);
-    lv_obj_align(pp.status, LV_ALIGN_BOTTOM_MID, 0, TINY ? -6 : -12);
-    lv_obj_set_style_radius(pp.status, buddy_theme_round(LV_RADIUS_CIRCLE), 0);
-    lv_obj_set_style_bg_color(pp.status, lv_color_hex(BUDDY_COLOR_BG), 0);
-    lv_obj_set_style_bg_opa(pp.status, LV_OPA_90, 0);
-    pp.status_text = label(pp.status, 0, 0, status_w - 24, TINY ? &buddy_language_font_14 : &buddy_language_font_16, BUDDY_COLOR_TEXT);
-    lv_obj_set_style_text_align(pp.status_text, LV_TEXT_ALIGN_CENTER, 0);
-    lv_label_set_long_mode(pp.status_text, LV_LABEL_LONG_WRAP);
-    lv_obj_align(pp.status_text, LV_ALIGN_TOP_MID, 0, 0);
-    visible(pp.status, false);
+    /* Page dots in a pill at the well's foot, and the 1:1 chip in its corner. */
+    pp.dots_pill = box(pp.well, 0, 0, 40, TINY ? 16 : 22);
+    lv_obj_set_style_radius(pp.dots_pill, buddy_theme_round(LV_RADIUS_CIRCLE), 0);
+    lv_obj_set_style_bg_color(pp.dots_pill, lv_color_hex(BUDDY_COLOR_BG), 0);
+    lv_obj_set_style_bg_opa(pp.dots_pill, LV_OPA_80, 0);
+    for (unsigned i = 0; i < BUDDY_PINS; ++i) {
+        pp.dots[i] = box(pp.dots_pill, 0, 0, TINY ? 6 : 8, TINY ? 6 : 8);
+        lv_obj_set_style_radius(pp.dots[i], buddy_theme_round(LV_RADIUS_CIRCLE), 0);
+        lv_obj_set_style_bg_opa(pp.dots[i], LV_OPA_COVER, 0);
+    }
+    visible(pp.dots_pill, false);
     const int chip_w = TINY ? 34 : 44;
     pp.scale_chip = box(pp.well, 0, 0, chip_w, TINY ? 18 : 24);
     lv_obj_align(pp.scale_chip, LV_ALIGN_TOP_RIGHT, TINY ? -4 : -10, TINY ? 4 : 10);
     lv_obj_set_style_radius(pp.scale_chip, buddy_theme_round(LV_RADIUS_CIRCLE), 0);
     lv_obj_set_style_bg_color(pp.scale_chip, lv_color_hex(BUDDY_COLOR_BG), 0);
     lv_obj_set_style_bg_opa(pp.scale_chip, LV_OPA_80, 0);
-    lv_obj_t *chip = label(pp.scale_chip, 0, 0, chip_w, &buddy_language_font_14, BUDDY_COLOR_TEXT);
-    lv_obj_set_style_text_align(chip, LV_TEXT_ALIGN_CENTER, 0);
-    lv_label_set_text(chip, "1:1");
-    lv_obj_align(chip, LV_ALIGN_CENTER, 0, 0);
+    centered(pp.scale_chip, "1:1", &buddy_language_font_14, BUDDY_COLOR_TEXT, chip_w);
     visible(pp.scale_chip, false);
 
-    /* The empty, offline and no-picture states share one centred block. */
+    /* The empty and offline states share one centred block. */
     pp.message = box(pp.page, margin, 0, WIDTH - 2 * margin, BODY);
     const int mark = WIDE ? 96 : TINY ? 48 : 72;
-    pp.message_mark = box(pp.message, (WIDTH - 2 * margin - mark) / 2, 0, mark, mark);
+    pp.message_mark = box(pp.message, 0, 0, mark, mark);
     lv_obj_add_event_cb(pp.message_mark, draw_mark, LV_EVENT_DRAW_MAIN, NULL);
     pp.message_title = label(pp.message, 0, 0, WIDTH - 2 * margin, WIDE ? &buddy_language_font_24 : TINY ? &buddy_language_font_16 : &buddy_language_font_20, BUDDY_COLOR_TEXT);
     lv_obj_set_style_text_align(pp.message_title, LV_TEXT_ALIGN_CENTER, 0);
     lv_label_set_long_mode(pp.message_title, LV_LABEL_LONG_WRAP);
     buddy_theme_heading(pp.message_title);
-    pp.message_body = label(pp.message, WIDE ? 80 : 0, 0, WIDE ? WIDTH - 2 * margin - 160 : WIDTH - 2 * margin,
+    pp.message_body = label(pp.message, 0, 0, WIDE ? WIDTH - 2 * margin - 160 : WIDTH - 2 * margin,
                             TINY ? &buddy_language_font_14 : &buddy_language_font_16, BUDDY_COLOR_MUTED);
     lv_obj_set_style_text_align(pp.message_body, LV_TEXT_ALIGN_CENTER, 0);
     lv_label_set_long_mode(pp.message_body, LV_LABEL_LONG_WRAP);
@@ -670,27 +620,26 @@ lv_obj_t *buddy_pins_page_create(lv_obj_t *parent)
     lv_obj_set_style_pad_row(pp.message, WIDE ? 14 : TINY ? 6 : 10, 0);
     visible(pp.message, false);
 
-    /* Remove asks first: the pin goes on the PC too. */
+    /* Removing asks first: the pins go on the PC too. */
     pp.confirm = box(pp.page, 0, 0, WIDTH, BODY);
     lv_obj_add_flag(pp.confirm, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_set_style_bg_color(pp.confirm, lv_color_hex(BUDDY_COLOR_BG), 0);
     lv_obj_set_style_bg_opa(pp.confirm, LV_OPA_80, 0);
     const int card_w = WIDE ? 460 : WIDTH - 2 * margin, card_h = WIDE ? 216 : TINY ? 150 : 200;
-    pp.confirm_card = box(pp.confirm, (WIDTH - card_w) / 2, (BODY - card_h) / 2, card_w, card_h);
-    lv_obj_set_style_bg_color(pp.confirm_card, lv_color_hex(BUDDY_COLOR_SURFACE), 0);
-    lv_obj_set_style_bg_opa(pp.confirm_card, LV_OPA_COVER, 0);
-    lv_obj_set_style_radius(pp.confirm_card, buddy_theme_round(TINY ? 10 : 16), 0);
-    lv_obj_set_style_border_width(pp.confirm_card, 1, 0);
-    lv_obj_set_style_border_color(pp.confirm_card, lv_color_hex(BUDDY_COLOR_RULE), 0);
+    lv_obj_t *card = box(pp.confirm, (WIDTH - card_w) / 2, (BODY - card_h) / 2, card_w, card_h);
+    lv_obj_set_style_bg_color(card, lv_color_hex(BUDDY_COLOR_SURFACE), 0);
+    lv_obj_set_style_bg_opa(card, LV_OPA_COVER, 0);
+    lv_obj_set_style_radius(card, buddy_theme_round(TINY ? 10 : 16), 0);
+    lv_obj_set_style_border_width(card, 1, 0);
+    lv_obj_set_style_border_color(card, lv_color_hex(BUDDY_COLOR_RULE), 0);
     const int inner = TINY ? 12 : 24, buttons_h = TINY ? 36 : 48;
-    pp.confirm_title = label(pp.confirm_card, inner, TINY ? 12 : 22, card_w - 2 * inner, TINY ? &buddy_language_font_16 : &buddy_language_font_24, BUDDY_COLOR_TEXT);
-    lv_label_set_text(pp.confirm_title, BT(BT_PIN_REMOVE_TITLE));
+    pp.confirm_title = label(card, inner, TINY ? 12 : 22, card_w - 2 * inner, TINY ? &buddy_language_font_16 : &buddy_language_font_24, BUDDY_COLOR_TEXT);
     buddy_theme_heading(pp.confirm_title);
-    pp.confirm_body = label(pp.confirm_card, inner, TINY ? 38 : 62, card_w - 2 * inner, TINY ? &buddy_language_font_14 : &buddy_language_font_16, BUDDY_COLOR_MUTED);
+    pp.confirm_body = label(card, inner, TINY ? 38 : 62, card_w - 2 * inner, TINY ? &buddy_language_font_14 : &buddy_language_font_16, BUDDY_COLOR_MUTED);
     lv_label_set_long_mode(pp.confirm_body, LV_LABEL_LONG_WRAP);
     const int bw = (card_w - 2 * inner - 12) / 2, by = card_h - inner - buttons_h + (TINY ? 6 : 0);
-    pp.confirm_keep = confirm_button(pp.confirm_card, BT(BT_PIN_KEEP), false, inner, by, bw, buttons_h);
-    pp.confirm_remove = confirm_button(pp.confirm_card, BT(BT_PIN_REMOVE), true, inner + bw + 12, by, bw, buttons_h);
+    confirm_button(card, BT(BT_PIN_KEEP), false, inner, by, bw, buttons_h);
+    confirm_button(card, BT(BT_PIN_REMOVE), true, inner + bw + 12, by, bw, buttons_h);
     visible(pp.confirm, false);
 
     lv_timer_create(retry_timer, 500, NULL);
@@ -703,10 +652,9 @@ void buddy_pins_page_set_sender(buddy_pins_send_t send) { pp.send = send; }
 void buddy_pins_page_update(const buddy_pins_t *pins, bool connected)
 {
     if (!connected || !pins) {
-        /* The PC starts every connection assuming no pin is on screen. */
-        if (pp.connected) pp.reported = 0;
         pp.connected = false;
         pp.remove_pending = 0;
+        pp.clear_pending = false;
         refresh();
         return;
     }
@@ -758,35 +706,19 @@ const char *buddy_pins_page_status(void)
     return pp.status_line;
 }
 
-uint32_t buddy_pins_page_showing(void) { return showing_key; }
-
-bool buddy_pins_page_put(uint8_t id, uint32_t frame, uint8_t *jpeg, size_t length, buddy_pin_picture_t *picture)
+bool buddy_pins_page_put(uint8_t id, uint8_t *jpeg, size_t length)
 {
-    for (unsigned h = 0; h < BUDDY_PINS; ++h) if (pp.hidden[h] == id) { free(jpeg); buddy_pin_picture_free(picture); return true; }
+    if (is_hidden(id)) { free(jpeg); return true; }
     slot_t *slot = slot_for(id);
     if (!slot) {
         for (unsigned i = 0; i < BUDDY_PINS && !slot; ++i) if (!pp.slots[i].jpeg) slot = &pp.slots[i];
         /* Full of pins the PC still lists: make room only from ones it never named. */
         for (unsigned i = 0; i < BUDDY_PINS && !slot; ++i) if (!listed(pp.slots[i].id)) { slot_clear(&pp.slots[i]); slot = &pp.slots[i]; }
-        if (!slot) { free(jpeg); buddy_pin_picture_free(picture); return false; }
+        if (!slot) { free(jpeg); return false; }
     }
     free(slot->jpeg);
-    *slot = (slot_t){ .id = id, .listed = listed(id), .frame = frame, .arrived = lv_tick_get(), .jpeg = jpeg, .length = length };
+    *slot = (slot_t){ .id = id, .listed = listed(id), .serial = ++pp.serial, .arrived = lv_tick_get(), .jpeg = jpeg, .length = length };
     const buddy_pin_t *pin = current();
-    if (pin && pin->id == id && pp.visible && picture && picture->pixels && picture->id == id && picture->full == pp.full) {
-        /* Decoded already by the network task: swap it in without decoding here. */
-        bool same = pp.shown_id == id;
-        lv_img_set_src(pp.image, NULL);
-        buddy_pin_picture_free(&pp.picture);
-        pp.picture = *picture;
-        memset(picture, 0, sizeof(*picture));
-        pp.shown_id = id;
-        pp.shown_frame = frame;
-        place_picture(same);
-        refresh();
-        return true;
-    }
-    buddy_pin_picture_free(picture);
     if (pin && pin->id == id) refresh();
     return true;
 }

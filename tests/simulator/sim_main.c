@@ -367,11 +367,12 @@ static void update_clock(void)
 
 static int music_command_pending, music_sends;
 static char music_last_action[16];
-static uint32_t music_last_value, pin_removed;
+static uint32_t music_last_value, pin_removed, pin_cleared;
 static bool music_control(const char *action, uint32_t value)
 {
     ++music_sends;
     if (strcmp(action, "pin_remove") == 0) pin_removed = value;
+    if (strcmp(action, "pin_clear") == 0) ++pin_cleared;
     if (events) fprintf(events, "music %.4f %s %lu\n", rec_time(), action, (unsigned long)value);
     music_command_pending = strcmp(action, "next") == 0 ? 2 : strcmp(action, "previous") == 0 ? 3 : 1;
     snprintf(music_last_action, sizeof(music_last_action), "%s", action);
@@ -677,21 +678,17 @@ static uint8_t *pin_jpeg(const char *name, size_t *size)
     *size = (size_t)n;
     return data;
 }
-/* As POST /pin does: check the JPEG, decode it first when it is the pin on screen, then hand it over. */
-static uint32_t pin_frames;
+/* As POST /pin does: check the JPEG, then hand it to the page. */
 static int pin_put(uint8_t id, const char *name)
 {
     size_t size; uint8_t *jpeg = pin_jpeg(name, &size); uint16_t w, h;
     if (!buddy_pin_jpeg_info(jpeg, size, &w, &h) || !buddy_pin_size_fits(w, h, W, H)) { fprintf(stderr, "%s is not a pin picture\n", name); return 1; }
-    buddy_pin_picture_t picture = {0};
-    uint32_t showing = buddy_pins_page_showing();
-    if ((showing & 0xFF) == id && !buddy_pin_decode(jpeg, size, id, (showing >> 8) & 1, &picture)) { fprintf(stderr, "%s does not decode\n", name); return 1; }
-    return buddy_pins_page_put(id, ++pin_frames, jpeg, size, &picture) ? 0 : 1;
+    return buddy_pins_page_put(id, jpeg, size) ? 0 : 1;
 }
-static void pin_set(unsigned slot, uint8_t id, const char *name, bool live, buddy_pin_state_t state)
+static void pin_set(unsigned slot, uint8_t id, const char *name)
 {
     buddy_pin_t *p = &stats.pins.items[slot];
-    *p = (buddy_pin_t){ .id = id, .state = (uint8_t)state, .live = live };
+    *p = (buddy_pin_t){ .id = id };
     snprintf(p->name, sizeof(p->name), "%s", name);
     if (stats.pins.count <= slot) stats.pins.count = (uint8_t)(slot + 1);
 }
@@ -720,7 +717,8 @@ static lv_obj_t *pin_viewport(void)
     }
     return NULL;
 }
-/* A finger across the picture. */
+/* A finger across the picture: a move every touch read, as a finger gives; a read without
+ * movement restarts LVGL's gesture. */
 static void pin_swipe(int from_x, int to_x)
 {
     lv_obj_t *viewport = pin_viewport(); lv_area_t a; lv_obj_get_coords(viewport, &a);
@@ -728,7 +726,6 @@ static void pin_swipe(int from_x, int to_x)
     touch_x = from_x; touch_y = y; touch_state = LV_INDEV_STATE_PRESSED;
     if (events) fprintf(events, "tap %.4f %d %d 160.0\n", rec_time(), from_x, y);
     wait_ms(30);
-    /* A move every touch read, as a finger gives; a read without movement restarts LVGL's gesture. */
     for (int s = 1; s <= 16; ++s) { touch_x = from_x + (to_x - from_x) * s / 16; wait_ms(8); }
     touch_state = LV_INDEV_STATE_RELEASED; wait_ms(20); live(300);
 }
@@ -744,11 +741,10 @@ static int pins_scenes(void)
     // Nothing pinned yet: the page explains the PC's shortcut.
     if (!buddy_ui_select_app(BUDDY_APP_PINS)) return 101;
     live(600); if (!find_label(lv_scr_act(), BT(BT_PINS_EMPTY_TITLE))) return 102; save_frame("pins-empty");
-    // A snapshot arrives while the app is open.
-    pin_set(0, 41, "Harbor CI - Google Chrome", false, BUDDY_PIN_OK); send_stats(); if (pin_put(41, W < 480 ? "dashboard-small.jpg" : "dashboard.jpg")) return 103;
-    live(600); if (!shows_title("Harbor CI - Google Chrome") || find_label(lv_scr_act(), BT(BT_PIN_LIVE_BADGE))) return 104;
-    if (strcmp(music_last_action, "pin_view") || music_last_value != 41) return 105;
-    save_frame("pins-snapshot");
+    // A pin arrives while the app is open; with one pin there is no Remove all and no dots.
+    pin_set(0, 41, "Harbor CI - Google Chrome"); send_stats(); if (pin_put(41, W < 480 ? "dashboard-small.jpg" : "dashboard.jpg")) return 103;
+    live(600); if (!shows_title("Harbor CI - Google Chrome") || find_label(lv_scr_act(), BT(BT_PINS_REMOVE_ALL))) return 104;
+    save_frame("pins-one");
     // A tap shows it pixel for pixel, and a drag pans it.
     lv_obj_t *viewport = pin_viewport(); if (!viewport) return 106;
     lv_area_t a; lv_obj_get_coords(viewport, &a); tap((a.x1 + a.x2) / 2, (a.y1 + a.y2) / 2, 80); live(400);
@@ -759,47 +755,45 @@ static int pins_scenes(void)
     if (lv_obj_get_scroll_x(viewport) <= before) return 108;
     save_frame("pins-full");
     tap((a.x1 + a.x2) / 2, (a.y1 + a.y2) / 2, 80); live(400); if (find_label(lv_scr_act(), "1:1")) return 109;
-    // Away on Home, a live pin made now opens the app by itself, on that pin.
+    // Away on Home, a pin made now opens the app by itself, on that pin.
     buddy_ui_select_app(BUDDY_APP_HOME); live(600);
-    if (strcmp(music_last_action, "pin_view") || music_last_value != 0) return 110;
-    pin_set(1, 42, "#launch-room - Team Chat", true, BUDDY_PIN_WAITING); send_stats(); live(400);
-    if (buddy_ui_get_state().active_app != BUDDY_APP_PINS || !find_label(lv_scr_act(), BT(BT_PIN_WAITING))) return 111;
-    save_frame("pins-waiting");
-    stats.pins.items[1].state = BUDDY_PIN_OK; if (pin_put(42, W < 480 ? "chat-small.jpg" : "chat.jpg")) return 112; send_stats(); live(600);
-    if (!find_label(lv_scr_act(), BT(BT_PIN_LIVE_BADGE)) || music_last_value != 42) return 113;
-    save_frame("pins-live");
+    pin_set(1, 42, "#launch-room - Team Chat"); send_stats(); if (pin_put(42, W < 480 ? "chat-small.jpg" : "chat.jpg")) return 110; live(600);
+    if (buddy_ui_get_state().active_app != BUDDY_APP_PINS || !shows_title("#launch-room - Team Chat") || !find_label(lv_scr_act(), BT(BT_PINS_REMOVE_ALL))) return 111;
+    save_frame("pins-two");
     // A small selection grows to fill the well.
-    pin_set(2, 43, "Focus timer", true, BUDDY_PIN_OK); send_stats(); if (pin_put(43, "timer.jpg")) return 114; live(600);
-    if (!shows_title("Focus timer")) return 125;
+    pin_set(2, 43, "Focus timer"); send_stats(); if (pin_put(43, "timer.jpg")) return 112; live(600);
+    if (!shows_title("Focus timer")) return 113;
     save_frame("pins-small");
     // The arrows step through pins, wrapping round; a swipe does too.
-    tap_label(LV_SYMBOL_LEFT); if (!shows_title("#launch-room - Team Chat")) return 115;
+    tap_label(LV_SYMBOL_LEFT); if (!shows_title("#launch-room - Team Chat")) return 114;
     lv_obj_get_coords(pin_viewport(), &a); pin_swipe(a.x1 + (a.x2 - a.x1) * 3 / 4, a.x1 + (a.x2 - a.x1) / 4);
-    if (!shows_title("Focus timer")) return 116;
-    tap_label(LV_SYMBOL_RIGHT); if (!shows_title("Harbor CI - Google Chrome")) return 117;
-    tap_label(LV_SYMBOL_RIGHT);
-    // The PC reports the live window minimized, then closed, then a new pin of a window that blocks capture.
-    stats.pins.items[1].state = BUDDY_PIN_PAUSED; send_stats(); live(400);
-    if (!find_label(lv_scr_act(), BT(BT_PIN_PAUSED_NOTE))) return 118; save_frame("pins-paused");
-    stats.pins.items[1].state = BUDDY_PIN_CLOSED; send_stats(); live(400);
-    if (!find_label(lv_scr_act(), BT(BT_PIN_CLOSED_NOTE))) return 119; save_frame("pins-closed");
-    pin_set(3, 44, "Protected Player", true, BUDDY_PIN_BLOCKED); send_stats(); live(400);
-    if (buddy_ui_get_state().active_app != BUDDY_APP_PINS || !find_label(lv_scr_act(), BT(BT_PIN_BLOCKED_TITLE))) return 120;
-    save_frame("pins-blocked");
+    if (!shows_title("Focus timer")) return 115;
+    tap_label(LV_SYMBOL_RIGHT); if (!shows_title("Harbor CI - Google Chrome")) return 116;
+    tap_label(LV_SYMBOL_LEFT);
     // Remove asks first, tells the PC and leaves at once.
-    tap_label(LV_SYMBOL_TRASH); if (!find_label(lv_scr_act(), BT(BT_PIN_REMOVE_TITLE))) return 121; save_frame("pins-remove");
+    tap_label(LV_SYMBOL_TRASH); if (!find_label(lv_scr_act(), BT(BT_PIN_REMOVE_TITLE))) return 117; save_frame("pins-remove");
     tap_overlay_label(BT(BT_PIN_REMOVE)); live(600);
-    if (pin_removed != 44 || shows_title("Protected Player") || strcmp(music_last_action, "pin_view") || music_last_value != 43) return 122;
-    stats.pins.count = 3; send_stats(); live(400);
+    if (pin_removed != 43 || shows_title("Focus timer") || !shows_title("#launch-room - Team Chat")) return 118;
+    stats.pins.count = 2; send_stats(); live(400);
+    // Remove all asks once, tells the PC and empties the page; Keep leaves everything.
+    tap_label(BT(BT_PINS_REMOVE_ALL)); if (!find_label(lv_scr_act(), BT(BT_PINS_REMOVE_ALL_TITLE))) return 119; save_frame("pins-remove-all");
+    tap_overlay_label(BT(BT_PIN_KEEP)); live(300); if (pin_cleared || !shows_title("#launch-room - Team Chat")) return 120;
+    tap_label(BT(BT_PINS_REMOVE_ALL)); tap_overlay_label(BT(BT_PIN_REMOVE)); live(600);
+    if (pin_cleared != 1 || !find_label(lv_scr_act(), BT(BT_PINS_EMPTY_TITLE))) return 121;
+    // The PC still lists them until it hears; they stay gone here, and come back only as new pins.
+    send_stats(); live(400); if (!find_label(lv_scr_act(), BT(BT_PINS_EMPTY_TITLE))) return 122;
+    stats.pins.count = 0; send_stats(); live(400);
+    pin_set(0, 44, "Harbor CI - Google Chrome"); send_stats(); if (pin_put(44, W < 480 ? "dashboard-small.jpg" : "dashboard.jpg")) return 123; live(600);
+    if (!shows_title("Harbor CI - Google Chrome")) return 124;
     // The Apps menu carries the tile; Home can too.
-    tap(46, H - 22, 90); live(500); if (!buddy_ui_get_state().menu_open) return 123;
+    tap(46, H - 22, 90); live(500); if (!buddy_ui_get_state().menu_open) return 125;
     lv_obj_t *tile = find_label(lv_scr_act(), BT(BT_PINS)); if (!tile) return 126;
     lv_obj_scroll_to_view_recursive(lv_obj_get_parent(tile), LV_ANIM_OFF); live(200); save_frame("pins-apps");
     buddy_ui_select_app(BUDDY_APP_HOME); live(600); save_frame("pins-home");
     buddy_ui_select_app(BUDDY_APP_PINS); live(600);
     buddy_ui_set_connection(BUDDY_PC_OFFLINE, "Home Wi-Fi", "192.168.1.40", ""); live(400);
-    if (!find_label(lv_scr_act(), BT(BT_PINS_OFFLINE_TITLE))) return 124; save_frame("pins-offline");
-    printf("PASS %dx%d: pins app, empty state, snapshot, 1:1 and panning, auto-open, waiting, live, small, arrows, swipe, paused, closed, blocked, remove, apps tile, offline\n", W, H);
+    if (!find_label(lv_scr_act(), BT(BT_PINS_OFFLINE_TITLE))) return 127; save_frame("pins-offline");
+    printf("PASS %dx%d: pins app, empty state, one pin, 1:1 and panning, auto-open, small, arrows, swipe, remove, remove all, apps tile, offline\n", W, H);
     return 0;
 }
 

@@ -361,7 +361,6 @@ internal sealed partial class SettingsForm : ClawWindow
         {
             var taken = Note(L.Text("pin_shortcut_in_use", pinShortcut.Text())); taken.ForeColor = ClawTheme.Warning; card.Add(taken);
         }
-        card.Add(Note(L.Text("pins_capture_note")));
     }
     [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern short GetKeyState(int key);
     /* Synced lyrics: off until asked for, with what it sends and to whom said beside the switch. */

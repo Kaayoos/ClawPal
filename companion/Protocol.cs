@@ -81,21 +81,21 @@ public static class Protocol
                 root.GetProperty("v").GetInt32() != 1 || !root.GetProperty("id").TryGetInt32(out var id) || id <= 0) return null;
             var action = root.GetProperty("action").GetString();
             // Seek (seconds), volume (percent), focus (app ID), shortcut (deck and tile), the mixer
-            // actions (channel and level, or channel and mute) and the pin actions (pin ID) carry a
-            // value; toggles never do.
-            if (valued != (action is "seek" or "volume" or "focus" or "shortcut" or "mixer_volume" or "mixer_mute" or "pin_view" or "pin_remove")) return null;
+            // actions (channel and level, or channel and mute) and pin_remove (pin ID) carry a value;
+            // toggles and pin_clear never do.
+            if (valued != (action is "seek" or "volume" or "focus" or "shortcut" or "mixer_volume" or "mixer_mute" or "pin_remove")) return null;
             int value = 0;
             if (valued && (!root.GetProperty("value").TryGetInt32(out value) || value < 0 ||
                 value > (action == "volume" ? 100 : action == "shortcut" ? ShortcutValue(ShortcutMaxRev, ShortcutSlots - 1) :
                     action == "mixer_volume" ? MixerContract.VolumeValue(MixerContract.MaxId, 100) :
                     action == "mixer_mute" ? MixerContract.MuteValue(MixerContract.MaxId, true) :
-                    action is "pin_view" or "pin_remove" ? 255 : 604800))) return null;
+                    action == "pin_remove" ? 255 : 604800))) return null;
             if (action == "focus" && value is not (CodexApp or ClaudeApp)) return null;
             if (action == "shortcut" && (ShortcutTarget(value).Rev < 1 || ShortcutTarget(value).Slot >= ShortcutSlots)) return null;
             if (action == "mixer_volume" && !MixerContract.ValidVolume(value)) return null;
-            // pin_view names the pin on the display's screen, 0 for none; pin_remove names one to stop.
+            // pin_remove names one pin; pin_clear removes them all.
             if (action == "pin_remove" && !PinContract.ValidRemove(value)) return null;
-            return action is "play_pause" or "next" or "previous" or "shuffle" or "repeat" or "mute" or "seek" or "volume" or "focus" or "shortcut" or "mixer_volume" or "mixer_mute" or "pin_view" or "pin_remove" ?
+            return action is "play_pause" or "next" or "previous" or "shuffle" or "repeat" or "mute" or "seek" or "volume" or "focus" or "shortcut" or "mixer_volume" or "mixer_mute" or "pin_remove" or "pin_clear" ?
                 new DeviceControl(id, action, value) : null;
         }
         catch (Exception error) when (error is JsonException or InvalidOperationException or KeyNotFoundException or FormatException or OverflowException) { return null; }

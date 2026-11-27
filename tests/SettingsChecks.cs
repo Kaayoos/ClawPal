@@ -145,6 +145,17 @@ internal static class SettingsChecks
         bool pinsOffline=false;try{(new DeviceSettings() with{OfflineApp=11}).Validate();}catch(ArgumentException){pinsOffline=true;}Check(pinsOffline,"Pins need the PC, so they are never the offline app");
         bool newer=false;try{DeviceSettingsClient.Parse(pinsJson.Replace("\"schema\":13","\"schema\":14"));}catch(NotSupportedException){newer=true;}Check(newer,"an unknown newer display schema (14) is not read as this one");
         bool pinsFrame=false;try{DeviceSettingsClient.Parse(pinsJson.Replace(",\"hide_frame\":false","").Replace("\"hide_frame\":false,",""));}catch(IOException){pinsFrame=true;}Check(pinsFrame,"schema 13 settings still say whether the frame is hidden");
+        // The PC's list of pins: a new one is encoded once, named Desktop without a window, sent newest first, and both display controls reach it.
+        var pinList=new ScreenPins{DisplaySize=()=>(320,240)};
+        using(var shot=new Bitmap(900,300)){using(var g=Graphics.FromImage(shot))g.Clear(Color.SteelBlue);pinList.Add(shot,null);pinList.Add(shot,new PinWindow(IntPtr.Zero,"Team Chat","chat"));}
+        var listed=pinList.Snapshot()!;var newest=pinList.NextUpload(new HashSet<int>());
+        Check(listed.Items.Count==2&&listed.Items[0].Name==L.Text("pin_desktop")&&listed.Items[1].Name=="Team Chat"&&newest?.Id==listed.Items[1].Id&&
+            newest.Value.Jpeg.Length<=PinContract.MaxJpegBytes&&newest.Value.Jpeg[0]==0xFF&&newest.Value.Jpeg[1]==0xD8&&pinList.NextUpload(listed.Items.Select(i=>i.Id).ToHashSet()) is null,
+            "a pin is encoded once as a JPEG within the display's limit, named, and sent newest first");
+        Check(pinList.Execute(new DeviceControl(1,"pin_remove",listed.Items[0].Id)).Ok&&pinList.Count==1&&!pinList.Execute(new DeviceControl(2,"pin_remove",listed.Items[0].Id)).Ok,
+            "Remove on the display removes that pin on the PC");
+        Check(pinList.Execute(new DeviceControl(3,"pin_clear")).Ok&&pinList.Count==0&&pinList.Snapshot()!.Items.Count==0,"Remove all on the display empties the PC's pins");
+        var offPins=new ScreenPins{Enabled=()=>false};using(var tiny=new Bitmap(40,40))Check(offPins.Add(tiny,null)==0&&offPins.Snapshot() is null,"nothing is pinned while the Pins app is off");
         var beforeCases=DeviceSettingsClient.Parse(JsonSerializer.Serialize(custom with{Theme="studio",Accent="sage",Schema=9},DeviceSettingsClient.Json));
         Check(beforeCases.ProtocolSchema==9&&beforeCases.Settings.Schema==DeviceSettings.CurrentSchema&&beforeCases.Settings.Theme=="studio","schema 9 displays keep their look and ask for a firmware update");
         L.SetVariant("crastudio");bool calm=L.Variant=="studio";L.SetVariant("crabv2");bool crabby=L.Variant is null;L.SetVariant("crab");

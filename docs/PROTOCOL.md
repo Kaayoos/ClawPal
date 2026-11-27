@@ -212,8 +212,8 @@ A tap, button or fader on the display becomes one text frame on the same WebSock
 | `mixer_mute` | `id << 1 \| muted` | telemetry has `mixer` | Sets one channel's mute to the given state, not a toggle |
 | `shortcut` | `rev << 5 \| slot` | telemetry has `shortcuts` | Runs the action the PC stored for that Shortcuts tile |
 | `focus` | 4 (Codex) or 7 (Claude Code) | a Codex or Claude task is waiting | Brings that app's window forward |
-| `pin_view` | pin id, or 0 | telemetry has `pins` | Says which pin is on the display's screen, 0 for none. Only that live pin captures |
-| `pin_remove` | pin id, 1–255 | telemetry has `pins` | Removes a pin on the PC too, which stops capturing it |
+| `pin_remove` | pin id, 1–255 | telemetry has `pins` | Removes that pin on the PC too |
+| `pin_clear` | – | telemetry has `pins` | Remove all: removes every pin on the PC too |
 
 The result arrives in the `music` object of a later `pc.stats` frame: `control_id` names the
 command and `control_ok` says whether it worked. On failure `control_error` says why:
@@ -246,7 +246,7 @@ answers `404`, and the PC app then stops using it for that connection.
 | `POST /mixer-icon` | 48 × 48 RGB565 + alpha; header `X-ClawPal-Mixer-Id` | An app's icon for one mixer channel |
 | `POST /lyrics` | `{id, kind, lines:[[ms, text\|null], …]}`, at most 49152 bytes | One song's lyrics, sent once per song |
 | `GET /clock` | – | `{"ms":…}`: the display's millisecond clock, for timing lyrics |
-| `POST /pin` | baseline JPEG, at most 196608 bytes; headers `X-ClawPal-Pin-Id`, `X-ClawPal-Pin-Frame` | One pin's newest picture. See [Screen Pin](#screen-pin) |
+| `POST /pin` | baseline JPEG, at most 196608 bytes; header `X-ClawPal-Pin-Id` | One pin's picture. See [Screen Pin](#screen-pin) |
 | `POST /confirm` | `{"action":"firmware"}` or `{"action":"wifi"}` | Shows Allow/Deny on the display; answers `pending`, `approved` or `denied` |
 | `POST /wifi` | SSID and password | Changes Wi-Fi and restarts. Needs a fresh approval from `/confirm` |
 | `GET /firmware` | – | Board, layout, version, running slot and boot state |
@@ -322,43 +322,38 @@ offers no Lyrics button.
 
 ## Screen Pin
 
-The user pins any part of the PC's screen to the Pins app (app 11), as a snapshot or live. Pins and their pictures
-travel separately, like lyrics:
+The user pins any part of the PC's screen to the Pins app (app 11): a snapshot, taken the moment the
+selection is let go. Pins and their pictures travel separately, like lyrics:
 
 1. **The pins, in telemetry.** `pins` lists them in the order the user made them:
 
    ```json
    "pins":{"hotkey":"Win+Alt+P","items":[
-     {"id":41,"name":"Harbor CI - Google Chrome","state":"ok"},
-     {"id":42,"name":"#launch-room - Team Chat","live":true,"state":"paused"}]}
+     {"id":41,"name":"Harbor CI - Google Chrome"},
+     {"id":42,"name":"#launch-room - Team Chat"}]}
    ```
 
    | Field | Values | Meaning |
    | --- | --- | --- |
-   | `hotkey` | 0–31 bytes, or missing | The PC's shortcut for a new pin, as the display should write it. Missing or empty: the tray menu only |
+   | `hotkey` | 0–31 bytes, or missing | The PC's shortcut for a new pin, as the display should write it. Missing or empty: the shortcut is off or another app owns it, so the display points at the tray menu |
    | `items[]` | 0–8 items | An empty list means the PC has the Pins app with nothing pinned |
    | `id` | 1–255, unique | Stays with a pin while the PC app runs. The PC starts from a random id |
-   | `name` | 1–47 UTF-8 bytes | The window's title, the app's name, or what the pin is ("Screen area") |
-   | `live` | boolean, missing means `false` | A live pin; otherwise a snapshot |
-   | `state` | `ok`, `waiting`, `paused`, `closed`, `blocked` | `waiting`: no picture yet. `paused`: the window is minimized. `closed`: the window closed and the PC waits for it to come back. `blocked`: the app doesn't allow capture. A state the display doesn't know reads as `ok` |
+   | `name` | 1–47 UTF-8 bytes | The title of the window under the selection, its app's name, or "Desktop" |
 
-   When a frame is too big, pins' names shorten to 12 bytes; a pin is never left out, because the display drops
-   a pin's picture once telemetry stops naming it.
-2. **The pictures, over HTTP.** `POST /pin` carries one pin's newest picture as a baseline JPEG (8-bit, one or
-   three components, 4:4:4, 4:2:2 or 4:2:0) of at most 196608 bytes, at most twice the display's width and
-   height and at most 655,360 pixels. `X-ClawPal-Pin-Id` names the pin and `X-ClawPal-Pin-Frame` (1–2³¹−1)
-   counts its pictures. The display answers `{"saved":true}`, or `{"saved":false}` when it has no room, and `400`
-   for anything else. It keeps one picture per pin in memory, accepts a picture for a pin telemetry doesn't name
-   yet for ten seconds, and forgets everything on restart, so the PC sends every picture again on each connection.
-3. **What the display shows, back over the WebSocket.** `pin_view` names the pin on the display's screen, or 0
-   when the Pins app isn't showing (or the screen is off). The PC assumes 0 on every new connection. A live pin
-   captures only while it is on screen, and sends at most two pictures a second, only when they change.
-   `pin_remove` removes a pin on the PC too.
+   A display ignores fields of a pin it doesn't know. When a frame is too big, pins' names shorten to 12 bytes;
+   a pin is never left out, because the display drops a pin's picture once telemetry stops naming it.
+2. **The pictures, over HTTP.** `POST /pin` carries one pin's picture as a baseline JPEG (8-bit, one or three
+   components, 4:4:4, 4:2:2 or 4:2:0) of at most 196608 bytes, at most twice the display's width and height and
+   at most 655,360 pixels. `X-ClawPal-Pin-Id` names the pin. The display answers `{"saved":true}`, or
+   `{"saved":false}` when it has no room, and `400` for anything else. It keeps one picture per pin in memory,
+   accepts a picture for a pin telemetry doesn't name yet for ten seconds, and forgets everything on restart, so
+   the PC sends every picture again on each connection. A new pin goes out at once, before the older ones.
+3. **Removing, back over the WebSocket.** `pin_remove` removes one pin and `pin_clear` (Remove all) every pin,
+   on the PC too. The display hides them at once and keeps them hidden until telemetry stops naming them.
 
-The PC captures only through Windows' own screen-capture APIs (`Windows.Graphics.Capture`, the API Teams and
-Discord use, and a GDI copy of the desktop for snapshots). It never injects anything into other processes, never
-installs hooks and never reads other processes' memory, so no anti-cheat has a reason to object. An app that
-blocks capture stays blocked. See [ARCHITECTURE.md](ARCHITECTURE.md#screen-pin).
+The PC takes the picture with a GDI copy of the desktop, behind its own overlay window. It never injects anything
+into other processes, never installs hooks and never reads other processes' memory, so no anti-cheat has a reason
+to object. See [ARCHITECTURE.md](ARCHITECTURE.md#screen-pin).
 
 Older displays ignore `pins` and answer `404` to `/pin`; the PC app then stops sending pictures for that
 connection. Older PC apps send no `pins`, and the display offers no Pins app.

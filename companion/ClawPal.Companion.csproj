@@ -15,8 +15,6 @@
     <PackageLicenseExpression>GPL-3.0-only</PackageLicenseExpression>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets/BuddyOS.ico</ApplicationIcon>
-    <!-- Screen Pin reads captured frames out of Direct3D through COM function pointers (ScreenCapture.cs). -->
-    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <ItemGroup><Compile Remove="tests/**/*.cs" /></ItemGroup>
   

@@ -428,12 +428,9 @@ static bool parse_printers(const cJSON *root, buddy_printers_t *printers)
     return true;
 }
 
-/* Pins: what the user pinned on the PC, in their order. Names and states only; each picture
- * comes over POST /pin. A state this firmware doesn't know reads as "ok", so a newer PC app can add states. */
+/* Pins: what the user pinned on the PC, in their order. Names only; each picture comes over POST /pin. */
 static bool parse_pins(const cJSON *root, buddy_pins_t *pins)
 {
-    static const char *const states[] = { "ok", "waiting", "paused", "closed", "blocked" };
-    _Static_assert(sizeof(states) / sizeof(states[0]) == BUDDY_PIN_STATE_COUNT, "a name for every pin state");
     memset(pins, 0, sizeof(*pins));
     const cJSON *value = cJSON_GetObjectItemCaseSensitive(root, "pins");
     if (!value || cJSON_IsNull(value)) return true;
@@ -446,14 +443,9 @@ static bool parse_pins(const cJSON *root, buddy_pins_t *pins)
     cJSON_ArrayForEach(item, list) {
         buddy_pin_t *p = &pins->items[pins->count];
         uint32_t id;
-        const cJSON *state = cJSON_GetObjectItemCaseSensitive(item, "state");
         if (!cJSON_IsObject(item) || !cJSON_IsNumber(cJSON_GetObjectItemCaseSensitive(item, "id")) ||
             !get_optional_uint32(item, "id", 255, &id) || id == 0 || (seen[id / 32] & (1U << (id % 32))) ||
-            !get_optional_boolean(item, "live", &p->live) || (state && !cJSON_IsString(state)) ||
             !copy_json_string(item, "name", p->name, sizeof(p->name)) || !p->name[0]) return false;
-        p->state = BUDDY_PIN_OK;
-        for (unsigned i = 0; state && i < BUDDY_PIN_STATE_COUNT; ++i)
-            if (strcmp(state->valuestring, states[i]) == 0) p->state = (uint8_t)i;
         seen[id / 32] |= 1U << (id % 32);
         p->id = (uint8_t)id;
         ++pins->count;

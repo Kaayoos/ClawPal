@@ -336,7 +336,7 @@ public sealed class MusicControlQueue
             var outcome = command.Action == "focus" ? focus(command) :
                 command.Action == "shortcut" ? (shortcut is null ? new(command.Id, false, "unsupported") : await shortcut(command, cancellationToken)) :
                 command.Action is "mixer_volume" or "mixer_mute" ? (mixer is null ? new(command.Id, false, "unsupported") : mixer(command)) :
-                command.Action is "pin_view" or "pin_remove" ? (pins is null ? new(command.Id, false, "unsupported") : pins(command)) :
+                command.Action is "pin_remove" or "pin_clear" ? (pins is null ? new(command.Id, false, "unsupported") : pins(command)) :
                 await media.ExecuteAsync(command, cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
             SetResult(outcome);

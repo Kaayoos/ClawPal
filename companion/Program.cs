@@ -26,10 +26,9 @@ internal static class Program
                 using var form = new SetupForm(previewConfig, previewConnection, true);
                 form.RenderPreviews(previewPath); return 0;
             }
-            // Screen Pin diagnostics: the overlay's looks drawn to PNGs, and a real capture of one window.
+            // Screen Pin diagnostics: the overlay's looks drawn to PNGs, and what the paired display shows now.
             if (Value(args, "--render-pin-overlay") is { } overlayPath) { L.SetLanguage(Value(args,"--language")); ApplicationConfiguration.Initialize(); PinOverlay.RenderPreviews(overlayPath); return 0; }
             if (Value(args, "--display-snapshot") is { } snapshotPath) return DisplaySnapshot.Save(snapshotPath);
-            if (Value(args, "--pin-capture-test") is { } captureTitle) return PinDiagnostics.CaptureWindow(captureTitle, Value(args, "--out") ?? Path.GetTempPath());
             var version = typeof(Program).Assembly.GetName().Version?.ToString(3) ?? L.Text("unknown");
             Log.Write($"Launch version={version} path={Environment.ProcessPath} data={Configuration.DirectoryPath} origin={StartupContract.Origin(args)}.");
             if (args.Contains("--uninstall")) {
@@ -313,7 +312,7 @@ internal sealed class TrayContext : ApplicationContext
     private void StartPin()
     {
         if (overlay is { IsDisposed: false } || config.DisplaySettings?.Enabled(11) == false) return;
-        try { overlay = PinOverlay.Open(config.PinFollowsWindow); }
+        try { overlay = PinOverlay.Open(); }
         catch (Exception error) when (error is System.ComponentModel.Win32Exception or ExternalException or ArgumentException or OutOfMemoryException)
         {
             Log.Write("Pin overlay failed: " + error.GetType().Name);
@@ -324,10 +323,13 @@ internal sealed class TrayContext : ApplicationContext
         {
             using (choice.Picture)
             {
-                if (choice.Live && choice.Window is not null) { config.PinFollowsWindow = choice.FollowWindow; config.Save(); }
-                else if (choice.Live) { config.PinFollowsWindow = false; config.Save(); }
-                try { connection.Pins.Add(choice); }
-                catch (Exception error) when (error is InvalidOperationException or ExternalException or ArgumentException)
+                try
+                {
+                    // It goes to the display straight away; the toast says so, or that it waits for the display.
+                    connection.Pins.Add(choice.Picture, choice.Window);
+                    PinToast.Show(choice.Selection, connection.IsConnected);
+                }
+                catch (Exception error) when (error is InvalidOperationException or ExternalException or ArgumentException or System.ComponentModel.Win32Exception)
                 {
                     Log.Write("Pin could not be made: " + error.GetType().Name);
                     icon.ShowBalloonTip(4000, L.Text("pin_to_display"), L.Text("pin_failed"), ToolTipIcon.Warning);

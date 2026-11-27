@@ -225,9 +225,9 @@ typedef struct {
     buddy_printer_t items[BUDDY_PRINTERS];
 } buddy_printers_t;
 
-/* The Pins app: parts of the PC's screen the user pinned to the display, as snapshots or live.
- * The pictures arrive separately as JPEG over POST /pin; telemetry only names them. `id` stays
- * with a pin while the PC app runs, and the list is in the order the user pinned them. */
+/* The Pins app: parts of the PC's screen the user pinned to the display. The pictures arrive
+ * separately as JPEG over POST /pin; telemetry only names them. `id` stays with a pin while the
+ * PC app runs, and the list is in the order the user pinned them. */
 #define BUDDY_PINS 8
 #define BUDDY_PIN_NAME_BYTES 48
 #define BUDDY_PIN_HOTKEY_BYTES 32
@@ -235,17 +235,8 @@ typedef struct {
  * and at most BUDDY_PIN_MAX_PIXELS pixels, so one decoded picture stays near 1.25 MB of PSRAM. */
 #define BUDDY_PIN_BODY_MAX 196608
 #define BUDDY_PIN_MAX_PIXELS 655360U
-typedef enum {
-    BUDDY_PIN_OK,      /* showing what was pinned: a snapshot, or a live capture that is running */
-    BUDDY_PIN_WAITING, /* live, and no picture has come yet */
-    BUDDY_PIN_PAUSED,  /* live, and the window is minimized: the last picture stays */
-    BUDDY_PIN_CLOSED,  /* live, and the window closed: the last picture stays until it comes back */
-    BUDDY_PIN_BLOCKED, /* the app doesn't allow capture; the PC never works around that */
-    BUDDY_PIN_STATE_COUNT
-} buddy_pin_state_t;
 typedef struct {
-    uint8_t id, state; /* state is a buddy_pin_state_t */
-    bool live;
+    uint8_t id;
     char name[BUDDY_PIN_NAME_BYTES]; /* the window's or app's name */
 } buddy_pin_t;
 typedef struct {

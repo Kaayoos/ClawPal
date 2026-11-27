@@ -76,9 +76,9 @@ typedef enum {
     /* Not media: sets one Audio channel's level or mute; the value names the channel. */
     MUSIC_MIXER_VOLUME = 1024,
     MUSIC_MIXER_MUTE = 2048,
-    /* Not media: the Pins app says which pin is on screen (0 for none), or removes one. */
-    MUSIC_PIN_VIEW = 4096,
-    MUSIC_PIN_REMOVE = 8192,
+    /* Not media: the Pins app removes one pin (the value names it) or all of them. */
+    MUSIC_PIN_REMOVE = 4096,
+    MUSIC_PIN_CLEAR = 8192,
 } music_action_t;
 
 typedef struct {
@@ -298,8 +298,8 @@ static const char *music_action_name(music_action_t action)
     case MUSIC_SHORTCUT: return "shortcut";
     case MUSIC_MIXER_VOLUME: return "mixer_volume";
     case MUSIC_MIXER_MUTE: return "mixer_mute";
-    case MUSIC_PIN_VIEW: return "pin_view";
     case MUSIC_PIN_REMOVE: return "pin_remove";
+    case MUSIC_PIN_CLEAR: return "pin_clear";
     default: return NULL;
     }
 }
@@ -309,7 +309,7 @@ static const char *music_action_name(music_action_t action)
 static bool music_action_valued(music_action_t action)
 {
     return action == MUSIC_SEEK || action == MUSIC_VOLUME || action == MUSIC_FOCUS || action == MUSIC_SHORTCUT ||
-        action == MUSIC_MIXER_VOLUME || action == MUSIC_MIXER_MUTE || action == MUSIC_PIN_VIEW || action == MUSIC_PIN_REMOVE;
+        action == MUSIC_MIXER_VOLUME || action == MUSIC_MIXER_MUTE || action == MUSIC_PIN_REMOVE;
 }
 
 static bool activity_waiting(const buddy_codex_activity_t *activity)
@@ -401,15 +401,15 @@ bool buddy_network_music_control(const char *action, uint32_t value)
     else if (strcmp(action, "shortcut") == 0) selected = MUSIC_SHORTCUT;
     else if (strcmp(action, "mixer_volume") == 0) selected = MUSIC_MIXER_VOLUME;
     else if (strcmp(action, "mixer_mute") == 0) selected = MUSIC_MIXER_MUTE;
-    else if (strcmp(action, "pin_view") == 0) selected = MUSIC_PIN_VIEW;
     else if (strcmp(action, "pin_remove") == 0) selected = MUSIC_PIN_REMOVE;
+    else if (strcmp(action, "pin_clear") == 0) selected = MUSIC_PIN_CLEAR;
     else return false;
     if ((selected == MUSIC_SEEK && value > BUDDY_MUSIC_MAX_SECONDS) || (selected == MUSIC_VOLUME && value > 100) ||
         (selected == MUSIC_FOCUS && value != BUDDY_APP_CODEX && value != BUDDY_APP_CLAUDE) ||
         (selected == MUSIC_SHORTCUT && ((value & 31U) >= BUDDY_SHORTCUT_SLOTS || (value >> 5) < 1 || (value >> 5) > BUDDY_SHORTCUT_MAX_REV)) ||
         (selected == MUSIC_MIXER_VOLUME && ((value & 127U) > 100 || (value >> 7) > BUDDY_MIXER_MAX_ID)) ||
         (selected == MUSIC_MIXER_MUTE && (value >> 1) > BUDDY_MIXER_MAX_ID) ||
-        (selected == MUSIC_PIN_VIEW && value > 255) || (selected == MUSIC_PIN_REMOVE && (value < 1 || value > 255))) return false;
+        (selected == MUSIC_PIN_REMOVE && (value < 1 || value > 255))) return false;
     if (!music_action_valued(selected)) value = 0;
     if (!(xEventGroupGetBits(events) & CONNECTED_BIT) || xSemaphoreTake(state_lock, 0) != pdTRUE) return false;
     int64_t now = esp_timer_get_time();
@@ -521,7 +521,7 @@ static esp_err_t websocket_handler(httpd_req_t *request)
     if (activity_waiting(&stats.codex.activity) || activity_waiting(&stats.claude.activity)) music_capabilities |= MUSIC_FOCUS;
     if (stats.shortcuts.present) music_capabilities |= MUSIC_SHORTCUT;
     if (stats.mixer.present) music_capabilities |= MUSIC_MIXER_VOLUME | MUSIC_MIXER_MUTE;
-    if (stats.pins.present) music_capabilities |= MUSIC_PIN_VIEW | MUSIC_PIN_REMOVE;
+    if (stats.pins.present) music_capabilities |= MUSIC_PIN_REMOVE | MUSIC_PIN_CLEAR;
     xSemaphoreGive(state_lock);
     if (callbacks.on_stats) callbacks.on_stats(&stats);
     char acknowledgement[96];
@@ -839,15 +839,13 @@ static esp_err_t lyrics_handler(httpd_req_t *request)
     return httpd_resp_sendstr(request, "{\"saved\":true}");
 }
 
-/* POST /pin: one pin's newest picture, a baseline JPEG. Telemetry names the pin; the display
- * keeps every pin's JPEG in PSRAM and decodes only the one on screen. That one is decoded here,
- * before taking the LVGL lock, so touch stays smooth while a live pin updates. */
+/* POST /pin: one pin's picture, a baseline JPEG. Telemetry names the pin; the display keeps
+ * every pin's JPEG in PSRAM and decodes only the one on screen. */
 static esp_err_t pin_handler(httpd_req_t *request)
 {
     if (require_auth(request) != ESP_OK) return ESP_FAIL;
-    unsigned long id, frame;
+    unsigned long id;
     if (!header_number(request, "X-ClawPal-Pin-Id", 1, 255, &id) ||
-        !header_number(request, "X-ClawPal-Pin-Frame", 1, INT_MAX, &frame) ||
         request->content_len <= 0 || request->content_len > BUDDY_PIN_BODY_MAX)
         return httpd_resp_send_err(request, HTTPD_400_BAD_REQUEST, "Invalid pin");
     uint8_t *jpeg = read_signed_body(request, 0);
@@ -858,16 +856,12 @@ static esp_err_t pin_handler(httpd_req_t *request)
         free(jpeg);
         return httpd_resp_send_err(request, HTTPD_400_BAD_REQUEST, "Invalid pin picture");
     }
-    buddy_pin_picture_t picture = {0};
-    uint32_t showing = buddy_pins_page_showing();
-    if ((showing & 0xFF) == id) buddy_pin_decode(jpeg, request->content_len, (uint8_t)id, (showing >> 8) & 1, &picture);
     if (!board_lvgl_lock(1000)) {
         free(jpeg);
-        buddy_pin_picture_free(&picture);
         return httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR, BT(BT_DISPLAY_BUSY));
     }
-    /* The page owns the JPEG and the picture from here, kept or freed. */
-    bool kept = buddy_pins_page_put((uint8_t)id, (uint32_t)frame, jpeg, request->content_len, &picture);
+    /* The page owns the JPEG from here, kept or freed. */
+    bool kept = buddy_pins_page_put((uint8_t)id, jpeg, request->content_len);
     board_lvgl_unlock();
     httpd_resp_set_type(request, "application/json");
     return httpd_resp_sendstr(request, kept ? "{\"saved\":true}" : "{\"saved\":false}");

@@ -442,7 +442,7 @@ static void refresh_display_power(void)
     bool show = shade != LV_OPA_TRANSP || shield;
     if (show == lv_obj_has_flag(ui.dim_overlay, LV_OBJ_FLAG_HIDDEN))
         visible(ui.dim_overlay, show);
-    /* The PC streams a live pin only while someone can see it. */
+    /* A hidden Pins page decodes nothing; it decodes the pin on screen once it shows. */
     buddy_pins_page_set_visible(ui.active_app == BUDDY_APP_PINS && !ui.menu_open && !ui.screen_off);
 }
 
@@ -3779,7 +3779,7 @@ static void printer_alert_clicked(lv_event_t *event)
  * opens the app on it; pins already there when the PC connects never do. */
 static void refresh_pins(const buddy_stats_t *stats)
 {
-    buddy_pins_page_update(stats->pins.present ? &stats->pins : NULL, stats->pins.present);
+    buddy_pins_page_update(stats->pins.present ? &stats->pins : NULL, stats->pins.present && ui.connection == BUDDY_PC_CONNECTED);
     if (!stats->pins.present) {
         memset(ui.pins_ids, 0, sizeof(ui.pins_ids));
         ui.pins_seen = false;

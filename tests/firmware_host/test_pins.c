@@ -65,20 +65,8 @@ static void pins_telemetry_checks(void)
     check(pins_frame("{\"hotkey\":\"Win+Alt+P\",\"items\":[]}", &s) && s.pins.present && !s.pins.count && !strcmp(s.pins.hotkey, "Win+Alt+P"),
           "pins: nothing pinned yet, with the shortcut to explain");
     check(pins_frame("{\"items\":[]}", &s) && s.pins.present && !s.pins.hotkey[0], "pins: the shortcut may be missing");
-    check(pins_frame(PIN("\"live\":true,\"state\":\"ok\""), &s) && s.pins.count == 1 && s.pins.items[0].id == 7 && s.pins.items[0].live &&
-          s.pins.items[0].state == BUDDY_PIN_OK && !strcmp(s.pins.items[0].name, "Discord"), "pins: a live pin's id, name and state");
-    check(pins_frame(PIN("\"state\":\"ok\""), &s) && !s.pins.items[0].live, "pins: a pin is a snapshot unless it says live");
-    const char *states[] = { "ok", "waiting", "paused", "closed", "blocked" };
-    bool all = true;
-    for (unsigned i = 0; i < sizeof(states) / sizeof(states[0]); ++i) {
-        char object[200];
-        snprintf(object, sizeof(object), "{\"items\":[{\"id\":3,\"name\":\"OBS\",\"live\":true,\"state\":\"%s\"}]}", states[i]);
-        all = all && pins_frame(object, &s) && s.pins.items[0].state == i;
-    }
-    check(all, "pins: every state parses");
-    check(pins_frame(PIN("\"state\":\"dreaming\""), &s) && s.pins.items[0].state == BUDDY_PIN_OK, "pins: a state from a newer PC app reads as ok");
-    check(pins_frame(PIN("\"live\":false"), &s) && s.pins.items[0].state == BUDDY_PIN_OK, "pins: a missing state reads as ok");
-    check(!pins_frame(PIN("\"state\":7"), NULL) && !pins_frame(PIN("\"live\":1"), NULL), "pins: state is a name and live a boolean");
+    check(pins_frame(PIN("\"added\":1"), &s) && s.pins.count == 1 && s.pins.items[0].id == 7 && !strcmp(s.pins.items[0].name, "Discord"),
+          "pins: a pin's id and name, and fields from a newer PC app are ignored");
     check(!pins_frame("{\"items\":[{\"id\":0,\"name\":\"A\"}]}", NULL) && !pins_frame("{\"items\":[{\"id\":256,\"name\":\"A\"}]}", NULL) &&
           !pins_frame("{\"items\":[{\"id\":2,\"name\":\"A\"},{\"id\":2,\"name\":\"B\"}]}", NULL) &&
           !pins_frame("{\"items\":[{\"name\":\"A\"}]}", NULL) && !pins_frame("{\"items\":[{\"id\":\"2\",\"name\":\"A\"}]}", NULL),

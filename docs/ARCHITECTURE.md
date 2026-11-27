@@ -148,37 +148,28 @@ USB install writes the new one. Wi-Fi updates never change the partition table.
 
 ## Screen Pin
 
-The user pins any part of the PC's screen to the display's Pins app (app 11), as a snapshot or live.
+The user pins any part of the PC's screen to the display's Pins app (app 11), as a snapshot.
 
 - **Selection.** `RegisterHotKey` (Win+Alt+P by default, changeable in Settings → Apps → Pins) or the tray's
   **Pin to display** opens `PinOverlay`: ClawPal's own borderless, topmost window over the whole virtual screen,
-  showing the desktop as it was when the shortcut was pressed (a GDI copy), dimmed outside the drag. The overlay and
-  all capture code run per-monitor DPI aware (`DpiScope`), so every rectangle is in physical pixels on every
-  monitor, and its controls are sized from the DPI of the monitor they sit on. The selection is always a free
-  rectangle. Snapshot pins that copy; Live pins either the window under the selection's middle (Window, the
-  default) or the screen area.
-- **Live, Window.** The selection is kept relative to the window's client area, and
-  `Windows.Graphics.Capture` captures that window, so the pin stays right when the window is covered, moved,
-  resized or alt-tabbed away. Its frames show the window's extended frame bounds; the crop is the client offset
-  plus the client's place in the frame (`PinContract.CropInWindowFrame`). Cursor capture is off, and the yellow
-  border is left off where Windows 11 allows it. A minimized window is `paused` and keeps its last picture. A closed
-  window is `closed`; every two seconds ClawPal looks for a window of the same program and class (the same title
-  preferred) and carries on with it. A window that asks to be left out of captures (`WDA_EXCLUDEFROMCAPTURE`,
-  `WDA_MONITOR`) or comes through all black (DRM video) is `blocked`: the display says the app doesn't allow
-  capture, and ClawPal never works around it.
-- **Live, Screen area.** `Windows.Graphics.Capture` on the monitor holding most of the selection, cropped.
+  showing the desktop as it was when the shortcut was pressed (a GDI copy), dimmed outside the drag. The overlay
+  runs per-monitor DPI aware (`DpiScope`), so every rectangle is in physical pixels on every monitor, and its
+  hint and size readout are sized from the DPI of the monitor they sit on. The selection is always a free
+  rectangle.
+- **Instant.** Letting go of the mouse pins at once, like Windows' own Win+Shift+S: the overlay closes, the area
+  of the frozen copy becomes the pin, and a small toast (`PinToast`) says it went to ClawPal, or that it will once
+  the display connects. A click without a drag, Esc or a right-click cancels. The window under the selection's
+  middle only names the pin.
 - **Sending.** A picture goes as a baseline JPEG no larger than the selection, at most twice the display each way
-  and 655,360 pixels, at most 192 KB (`PinContract.SendSize`, `PinEncoder`). A live pin captures only while the
-  display shows it (`pin_view`), and sends at most two frames a second, only when a 32 × 18 greyscale thumbnail of
-  the frame changes (`PinFrameHash`, `PinPacer`). Uploads go one at a time on one kept-alive signed connection, never
-  beside another upload. See [PROTOCOL.md](PROTOCOL.md#screen-pin).
-- **On the display.** `buddy_pins_page` keeps the newest JPEG of every pin in PSRAM and decodes only the one on
-  screen, with LVGL's bundled TJpgDec: scaled to fit its well, or pixel for pixel after a tap, where a drag pans it.
-  The pin on screen is decoded in the HTTP task before the LVGL lock is taken, so touch stays smooth while a live
-  pin updates. Nothing survives a restart; the PC sends every picture again on each connection.
+  and 655,360 pixels, at most 192 KB (`PinContract.SendSize`, `PinEncoder`), encoded once when the pin is made.
+  Uploads go one at a time on one kept-alive signed connection, never beside another upload, newest pin first. See
+  [PROTOCOL.md](PROTOCOL.md#screen-pin).
+- **On the display.** `buddy_pins_page` keeps every pin's JPEG in PSRAM and decodes only the one on screen, with
+  LVGL's bundled TJpgDec: scaled to fit its well, or pixel for pixel after a tap, where a drag pans it. Arrows and
+  swipes move between pins; a pin and Remove all each ask once, and the PC forgets them too. The PC app's tray
+  has Remove all pins as well. Nothing survives a restart; the PC sends every picture again on each connection.
 
-**No injection, ever.** Screen Pin uses only the capture APIs Windows provides for screen sharing (the ones Teams
-and Discord use) and a GDI copy of the desktop. It never injects a DLL, installs a `SetWindowsHookEx` hook, reads or
-writes another process's memory, or hooks DirectX, Vulkan or OpenGL like a game-capture overlay. Anti-cheat software
-bans for exactly those, and nobody should risk a game account for a pinned window. The rule is repeated at the top of
-`companion/ScreenCapture.cs`, where capture lives.
+**No injection, ever.** Screen Pin takes its pictures with a GDI copy of the desktop, the way a screenshot tool
+does. It never injects a DLL, installs a `SetWindowsHookEx` hook, reads or writes another process's memory, or
+hooks DirectX, Vulkan or OpenGL like a game-capture overlay. Anti-cheat software bans for exactly those, and nobody
+should risk a game account for a pin. The rule is repeated at the top of `companion/ScreenCapture.cs`.
