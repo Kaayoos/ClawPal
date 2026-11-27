@@ -360,6 +360,7 @@ if (args.Length == 2 && args[0] == "--presentmon-sample") {
     Check(realFps is > 0 and <= 2000, "real PresentMon capture parses into a measured frame rate (" + realFps + ")");
 }
 passed += await PrinterChecks.RunAsync();
+passed += PinChecks.Run();
 Console.WriteLine($"{passed} checks passed.");
 
 sealed class RecordingHandler(List<HttpRequestMessage> seen) : HttpMessageHandler

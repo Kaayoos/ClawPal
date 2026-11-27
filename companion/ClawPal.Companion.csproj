@@ -15,10 +15,12 @@
     <PackageLicenseExpression>GPL-3.0-only</PackageLicenseExpression>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets/BuddyOS.ico</ApplicationIcon>
+    <!-- Screen Pin reads captured frames out of Direct3D through COM function pointers (ScreenCapture.cs). -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <ItemGroup><Compile Remove="tests/**/*.cs" /></ItemGroup>
   
-  <ItemGroup><EmbeddedResource Include="Assets/BuddyOS.ico" LogicalName="ClawPal.Companion.CrabIcon" /><EmbeddedResource Include="Assets/welcome-display.jpg" LogicalName="ClawPal.Companion.WelcomeDisplay" /><EmbeddedResource Include="Assets/slim-case-front.png" LogicalName="ClawPal.Companion.SlimCaseFront" /></ItemGroup>
+  <ItemGroup><EmbeddedResource Include="Assets/BuddyOS.ico" LogicalName="ClawPal.Companion.CrabIcon" /><EmbeddedResource Include="Assets/welcome-display.jpg" LogicalName="ClawPal.Companion.WelcomeDisplay" /><EmbeddedResource Include="Assets/slim-case-front.png" LogicalName="ClawPal.Companion.SlimCaseFront" /><EmbeddedResource Include="Assets/crab-tray.png" LogicalName="ClawPal.Companion.CrabMark" /></ItemGroup>
 <ItemGroup><EmbeddedResource Include="../assets/mascot/*.png" /><EmbeddedResource Include="../assets/logos/*.png" /><EmbeddedResource Include="Payload.zip" Condition="Exists('Payload.zip')" LogicalName="ClawPal.Payload" /></ItemGroup>
   <ItemGroup><EmbeddedResource Include="../languages/*.json" LogicalName="ClawPal.Languages.%(Filename).json" /></ItemGroup>
   <ItemGroup><EmbeddedResource Include="../boards/catalog.json" LogicalName="ClawPal.Boards" /></ItemGroup>

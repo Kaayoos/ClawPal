@@ -42,6 +42,14 @@ internal static class AppArtwork
             g.DrawLine(pen,x+w*.26f,y+h*.78f,x+w*.74f,y+h*.78f);
             using var part=new SolidBrush(ink);g.FillRectangle(part,x+w*.4f,y+h*.64f,w*.2f,h*.14f);
         }
+        // Pins: a screen with a selection's corners on it, like the display's mark.
+        else if(id==11){
+            using(var frame=ClawTheme.Round(new RectangleF(x+w*.1f,y+h*.18f,w*.8f,h*.6f),w*.08f))g.DrawPath(pen,frame);
+            g.DrawLine(pen,x+w*.36f,y+h*.88f,x+w*.64f,y+h*.88f);
+            foreach(var (cx,cy,dx,dy) in new[]{(.3f,.36f,1f,1f),(.7f,.36f,-1f,1f),(.3f,.62f,1f,-1f),(.7f,.62f,-1f,-1f)}){
+                g.DrawLine(pen,x+w*cx,y+h*cy,x+w*(cx+dx*.1f),y+h*cy);g.DrawLine(pen,x+w*cx,y+h*cy,x+w*cx,y+h*(cy+dy*.08f));
+            }
+        }
         else if(id==6){g.DrawEllipse(pen,x+w*.14f,y+h*.08f,w*.38f,h*.38f);g.DrawArc(pen,x+w*.18f,y+h*.4f,w*.32f,h*.34f,90,180);g.DrawArc(pen,x+w*.35f,y+h*.3f,w*.4f,h*.4f,180,180);g.DrawArc(pen,x+w*.64f,y+h*.47f,w*.25f,h*.27f,270,180);g.DrawLine(pen,x+w*.34f,y+h*.74f,x+w*.77f,y+h*.74f);}
         else {g.DrawEllipse(pen,x+w*.16f,y+h*.16f,w*.68f,h*.68f);g.DrawLine(pen,x+w*.5f,y+h*.5f,x+w*.5f,y+h*.3f);g.DrawLine(pen,x+w*.5f,y+h*.5f,x+w*.68f,y+h*.6f);if(id==3)g.DrawLine(pen,x+w*.4f,y+h*.05f,x+w*.6f,y+h*.05f);}
         g.SmoothingMode=smoothing;
