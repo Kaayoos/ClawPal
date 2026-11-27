@@ -500,7 +500,8 @@ static esp_err_t websocket_handler(httpd_req_t *request)
     if (!payload) return ESP_ERR_NO_MEM;
     frame.payload = payload;
     result = httpd_ws_recv_frame(request, &frame, frame.len);
-    buddy_stats_t stats;
+    /* Several kilobytes: kept off the httpd task's stack. Only that one task runs this handler. */
+    static buddy_stats_t stats;
     if (result == ESP_OK && !buddy_telemetry_parse((const char *)payload, frame.len, &stats)) result = ESP_ERR_INVALID_ARG;
     free(payload);
     if (result != ESP_OK) return result;
