@@ -16,7 +16,7 @@ First installation creates the ESP-IDF v2 NVS image in C#, using byte-based vali
 
 The companion protects its pairing token with Windows DPAPI. Discovery uses a random nonce and HMAC proof. Since protocol 2 (discovery hello `v:2`) the reply also carries a fresh challenge, covered by the proof, and every HTTP and WebSocket request is signed instead of sending the token: `Authorization: ClawPal-HMAC c=<challenge>,n=<counter>,s=<HMAC-SHA256(token, "clawpal-auth-v2\n" method \n path \n challenge \n counter \n body-SHA-256)>` with the body hash in `X-ClawPal-Body-SHA256`. The display accepts each counter once per challenge (it must increase), keeps 16 challenges for ten minutes and forgets them on restart, so captured requests cannot be replayed. Handlers that read a body check it against the signed hash; a firmware upload is signed with its declared image SHA-256, which the update path already verifies. Protocol 2 firmware refuses the bearer token; the companion still sends it to protocol 1 firmware, whose hello cannot be forged without the token. `buddy_auth.c` and `DeviceAuth.cs` implement the two sides and share test vectors. Weather is fetched by the ESP over verified HTTPS independently of the PC. Credentials never go to the weather service. PC preferences are saved locally and take effect without a firmware write.
 
-Firmware 0.7.0 exposes authenticated `GET /settings` and `POST /settings` using schema 6 (schemas 2–5 NVS records migrate on boot). Settings include dim behavior/delay/brightness, night enabled/start/end, offline app, and: `enabled_apps`, `home_order`, `use_24h`, `weather_enabled`, city, latitude, longitude, and POSIX timezone. IDs are Monitor 0, Clock 1, Spotify 2, Timer 3, Codex 4, Home 5, Weather 6, Claude Code 7, Shortcuts 8, Audio 9, Printer 10. Home's bit is mandatory. Schema 8 widens `enabled_apps` to nine bits; older records gain the Shortcuts bit when they migrate, and Shortcuts can never be the offline app. Schema 9 adds the Audio bit, which older records gain the same way, and a required `show_version` boolean: whether Home's footer names the firmware version. It defaults to off, including for older records; Audio can never be the offline app either. Schema 10 adds the cased looks. Schema 11 widens `enabled_apps` to eleven bits for the Printer app ([PRINTERS.md](PRINTERS.md)); older records gain its bit when they migrate, it may sit on Home, and it can never be the offline app. Schema 12 adds a required `hide_frame` boolean: Crab v2 and Crastudio leave off their orange case, both the frame and the bottom rail. It defaults to off, including for older records, and changing it on a cased look restarts the display like a new look. Home order contains zero to five distinct enabled app IDs, excluding Home itself. The complete validated record is committed to one NVS string, `buddy/display_cfg`, before publishing the in-memory revision. Boot migrates the original location keys when no saved record exists. The UI applies revisions under its LVGL lock; weather invalidates its cache after a location change. No restart is required.
+Firmware 0.7.0 exposes authenticated `GET /settings` and `POST /settings` using schema 6 (schemas 2–5 NVS records migrate on boot). Settings include dim behavior/delay/brightness, night enabled/start/end, offline app, and: `enabled_apps`, `home_order`, `use_24h`, `weather_enabled`, city, latitude, longitude, and POSIX timezone. IDs are Monitor 0, Clock 1, Spotify 2, Timer 3, Codex 4, Home 5, Weather 6, Claude Code 7, Shortcuts 8, Audio 9, Printer 10. Home's bit is mandatory. Schema 8 widens `enabled_apps` to nine bits; older records gain the Shortcuts bit when they migrate, and Shortcuts can never be the offline app. Schema 9 adds the Audio bit, which older records gain the same way, and a required `show_version` boolean: whether Home's footer names the firmware version. It defaults to off, including for older records; Audio can never be the offline app either. Schema 10 adds the cased looks. Schema 11 widens `enabled_apps` to eleven bits for the Printer app ([PRINTERS.md](PRINTERS.md)); older records gain its bit when they migrate, it may sit on Home, and it can never be the offline app. Schema 12 adds a required `hide_frame` boolean: Crab v2 and Crastudio leave off their orange case, both the frame and the bottom rail. It defaults to off, including for older records, and changing it on a cased look restarts the display like a new look. Schema 13 widens `enabled_apps` to twelve bits for the Pins app (Screen Pin, below); older records gain its bit when they migrate and keep their `hide_frame`, it may sit on Home, and it can never be the offline app. Home order contains zero to five distinct enabled app IDs, excluding Home itself. The complete validated record is committed to one NVS string, `buddy/display_cfg`, before publishing the in-memory revision. Boot migrates the original location keys when no saved record exists. The UI applies revisions under its LVGL lock; weather invalidates its cache after a location change. No restart is required.
 
 The PC persists unsent display preferences and retries them after reconnecting. JSON writes use buffered UTF-8 content with an explicit Content-Length: the ESP-IDF server does not decode chunked request bodies. Request rejection and pairing errors are reported separately from offline retries. It checks the device's schema before writing, requires a save acknowledgment, then reads the settings back. A reference check prevents an older completed request from clearing a newer pending edit. Display configuration also syncs while PC monitoring is paused. Disabled Spotify/Codex/Claude integrations stop discovery/collection; disabling Monitor stops optional FPS collection.
 
@@ -145,3 +145,40 @@ with the crashed task and program counter. `GET /coredump` returns the raw ELF c
 `idf.py coredump-info`. Core dumps go to a 256 KiB `coredump` partition carved from the end
 of the unused `storage` area; displays keep their old table, and report `no_partition`, until a
 USB install writes the new one. Wi-Fi updates never change the partition table.
+
+## Screen Pin
+
+The user pins any part of the PC's screen to the display's Pins app (app 11), as a snapshot or live.
+
+- **Selection.** `RegisterHotKey` (Win+Shift+P by default, changeable in Settings → Apps → Pins) or the tray's
+  **Pin to display** opens `PinOverlay`: ClawPal's own borderless, topmost window over the whole virtual screen,
+  showing the desktop as it was when the shortcut was pressed (a GDI copy), dimmed outside the drag. The overlay and
+  all capture code run per-monitor DPI aware (`DpiScope`), so every rectangle is in physical pixels on every
+  monitor, and its controls are sized from the DPI of the monitor they sit on. The selection is always a free
+  rectangle. Snapshot pins that copy; Live pins either the window under the selection's middle (Window, the
+  default) or the screen area.
+- **Live, Window.** The selection is kept relative to the window's client area, and
+  `Windows.Graphics.Capture` captures that window, so the pin stays right when the window is covered, moved,
+  resized or alt-tabbed away. Its frames show the window's extended frame bounds; the crop is the client offset
+  plus the client's place in the frame (`PinContract.CropInWindowFrame`). Cursor capture is off, and the yellow
+  border is left off where Windows 11 allows it. A minimized window is `paused` and keeps its last picture. A closed
+  window is `closed`; every two seconds ClawPal looks for a window of the same program and class (the same title
+  preferred) and carries on with it. A window that asks to be left out of captures (`WDA_EXCLUDEFROMCAPTURE`,
+  `WDA_MONITOR`) or comes through all black (DRM video) is `blocked`: the display says the app doesn't allow
+  capture, and ClawPal never works around it.
+- **Live, Screen area.** `Windows.Graphics.Capture` on the monitor holding most of the selection, cropped.
+- **Sending.** A picture goes as a baseline JPEG no larger than the selection, at most twice the display each way
+  and 655,360 pixels, at most 192 KB (`PinContract.SendSize`, `PinEncoder`). A live pin captures only while the
+  display shows it (`pin_view`), and sends at most two frames a second, only when a 32 × 18 greyscale thumbnail of
+  the frame changes (`PinFrameHash`, `PinPacer`). Uploads go one at a time on one kept-alive signed connection, never
+  beside another upload. See [PROTOCOL.md](PROTOCOL.md#screen-pin).
+- **On the display.** `buddy_pins_page` keeps the newest JPEG of every pin in PSRAM and decodes only the one on
+  screen, with LVGL's bundled TJpgDec: scaled to fit its well, or pixel for pixel after a tap, where a drag pans it.
+  The pin on screen is decoded in the HTTP task before the LVGL lock is taken, so touch stays smooth while a live
+  pin updates. Nothing survives a restart; the PC sends every picture again on each connection.
+
+**No injection, ever.** Screen Pin uses only the capture APIs Windows provides for screen sharing (the ones Teams
+and Discord use) and a GDI copy of the desktop. It never injects a DLL, installs a `SetWindowsHookEx` hook, reads or
+writes another process's memory, or hooks DirectX, Vulkan or OpenGL like a game-capture overlay. Anti-cheat software
+bans for exactly those, and nobody should risk a game account for a pinned window. The rule is repeated at the top of
+`companion/ScreenCapture.cs`, where capture lives.

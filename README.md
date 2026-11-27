@@ -97,6 +97,12 @@ Tiles that run things on your PC: mute the mic or the sound, change the volume, 
 
 <br clear="right">
 
+### <img src="assets/readme/pixel.png" width="12" height="12" alt=""> Screen Pin
+
+Pin any part of your PC's screen to the display. Press **Win+Shift+P** (or choose **Pin to display** in the tray), drag over a chat, a build dashboard, a stream's chat or a timer, and choose **Snapshot** or **Live**. A live pin follows its window, so it keeps updating when the window is covered or you alt-tab away, or it can show whatever sits in that part of the screen.
+
+<sub>Up to eight pins: swipe or tap the arrows to move between them, tap one to see it pixel for pixel and drag to look around. Pins use Windows' own screen capture, the same as Teams and Discord, and never inject anything into games or other apps. An app that blocks capture stays blocked.</sub>
+
 <a name="looks"></a>
 <img src="assets/readme/chapter-looks.webp" width="100%" alt="Your look.">
 
@@ -212,6 +218,7 @@ The PC and the display talk over your local network using plain HTTP. Every requ
 - Shortcuts tiles do change system volume, mute and the microphone, but only the ones you add. What a tile runs stays on your PC; the display only receives its label, icon and colour, and a tap sends back only which tile it was. While the PC is locked, only sound, media, lock and screens-off tiles run.
 - The Audio app changes the same volumes and mutes as the Windows volume mixer, for the output, the microphone and each app. The display receives each app's name and icon, and a move sends back only which channel and the new level.
 - The album cover is shrunk to 160 × 160 pixels on the PC and sent only to your paired display, which keeps the current one in memory.
+- Screen Pin sends only the parts of the screen you pin, as JPEG pictures, only to your paired display, which keeps them in memory until it restarts. A live pin sends a new picture only while the display shows it, at most twice a second and only when it changes.
 
 Don't publish your pairing token, network passwords, local logs or device backups. [Architecture](docs/ARCHITECTURE.md) covers how all of this works, and the [protocol reference](docs/PROTOCOL.md) lists every message.
 
