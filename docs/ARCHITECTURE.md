@@ -150,7 +150,7 @@ USB install writes the new one. Wi-Fi updates never change the partition table.
 
 The user pins any part of the PC's screen to the display's Pins app (app 11), as a snapshot or live.
 
-- **Selection.** `RegisterHotKey` (Win+Shift+P by default, changeable in Settings → Apps → Pins) or the tray's
+- **Selection.** `RegisterHotKey` (Win+Alt+P by default, changeable in Settings → Apps → Pins) or the tray's
   **Pin to display** opens `PinOverlay`: ClawPal's own borderless, topmost window over the whole virtual screen,
   showing the desktop as it was when the shortcut was pressed (a GDI copy), dimmed outside the drag. The overlay and
   all capture code run per-monitor DPI aware (`DpiScope`), so every rectangle is in physical pixels on every

@@ -739,7 +739,7 @@ static int pins_scenes(void)
     // Agents idle and nobody waiting, so nothing else opens by itself.
     stats.codex.running = stats.claude.running = false; stats.claude.activity.items[1].state[0] = 0; snprintf(stats.claude.activity.items[1].state, 16, "completed");
     stats.auto_open_pins = true;
-    stats.pins = (buddy_pins_t){ .present = true }; snprintf(stats.pins.hotkey, sizeof(stats.pins.hotkey), "Win+Shift+P");
+    stats.pins = (buddy_pins_t){ .present = true }; snprintf(stats.pins.hotkey, sizeof(stats.pins.hotkey), "Win+Alt+P");
     send_stats(); live(600);
     // Nothing pinned yet: the page explains the PC's shortcut.
     if (!buddy_ui_select_app(BUDDY_APP_PINS)) return 101;

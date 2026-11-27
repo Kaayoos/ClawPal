@@ -328,7 +328,7 @@ travel separately, like lyrics:
 1. **The pins, in telemetry.** `pins` lists them in the order the user made them:
 
    ```json
-   "pins":{"hotkey":"Win+Shift+P","items":[
+   "pins":{"hotkey":"Win+Alt+P","items":[
      {"id":41,"name":"Harbor CI - Google Chrome","state":"ok"},
      {"id":42,"name":"#launch-room - Team Chat","live":true,"state":"paused"}]}
    ```

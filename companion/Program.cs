@@ -28,6 +28,7 @@ internal static class Program
             }
             // Screen Pin diagnostics: the overlay's looks drawn to PNGs, and a real capture of one window.
             if (Value(args, "--render-pin-overlay") is { } overlayPath) { L.SetLanguage(Value(args,"--language")); ApplicationConfiguration.Initialize(); PinOverlay.RenderPreviews(overlayPath); return 0; }
+            if (Value(args, "--display-snapshot") is { } snapshotPath) return DisplaySnapshot.Save(snapshotPath);
             if (Value(args, "--pin-capture-test") is { } captureTitle) return PinDiagnostics.CaptureWindow(captureTitle, Value(args, "--out") ?? Path.GetTempPath());
             var version = typeof(Program).Assembly.GetName().Version?.ToString(3) ?? L.Text("unknown");
             Log.Write($"Launch version={version} path={Environment.ProcessPath} data={Configuration.DirectoryPath} origin={StartupContract.Origin(args)}.");
@@ -298,7 +299,14 @@ internal sealed class TrayContext : ApplicationContext
         else if (e.Mode == PowerModes.Resume) connection.SetAway(locked);
     }
     // Registers the shortcut chosen in Settings; called again whenever Settings saves.
-    internal void ApplyPinShortcut() => pinHotkey.Register(config.PinShortcut);
+    internal void ApplyPinShortcut()
+    {
+        var shortcut = config.PinShortcut;
+        bool registered = pinHotkey.Register(shortcut) && !shortcut.IsNone;
+        connection.Pins.Hotkey = registered ? shortcut.Text() : "";
+        connection.Pins.HotkeyTaken = !registered && !shortcut.IsNone;
+        connection.ShortcutsChanged();
+    }
     internal bool PinShortcutRegistered => pinHotkey.Registered;
 
     // Opens the selection overlay over every monitor; a second press while it is open does nothing.

@@ -547,7 +547,7 @@
     "open_licenses": "Licenses & credits",
     "whats_new_title": "What's new",
     "whats_new_subtitle": "What ClawPal {0} added",
-    "whats_new_items": "Pin any part of your PC's screen to the display, as a snapshot or live (Win+Shift+P)\nAdded a Printer app: check your 3D print's progress, time left and temperatures\nAdded synced lyrics to Media, timed to your music\nChoose which apps open by themselves, the Printer app included\nCrab v2 and Crastudio can now hide their orange frame\nNew pixel-art pictures in PC Monitor and the full-screen alerts\nThe Waveshare 7-inch board with 16 MB flash is now tested",
+    "whats_new_items": "Pin any part of your PC's screen to the display, as a snapshot or live (Win+Alt+P)\nAdded a Printer app: check your 3D print's progress, time left and temperatures\nAdded synced lyrics to Media, timed to your music\nChoose which apps open by themselves, the Printer app included\nCrab v2 and Crastudio can now hide their orange frame\nNew pixel-art pictures in PC Monitor and the full-screen alerts\nThe Waveshare 7-inch board with 16 MB flash is now tested",
     "join_discord": "Join our Discord",
     "about_device_hint": "On your display, hold the version text on Home to open its About page.",
     "install_license_notice": "ClawPal is GPLv3 software by MinimalPulse. By installing, you accept the separate terms for bundled third-party components, including the Windows SDK. Read the included licenses below.",
@@ -741,10 +741,11 @@
     "pin_follows_area": "Live shows whatever is in this part of the screen",
     "pin_shortcut": "Pin shortcut",
     "pin_shortcut_off": "Off: use Pin to display in the tray menu",
-    "pin_shortcut_reset": "Use Win+Shift+P",
+    "pin_shortcut_reset": "Use Win+Alt+P",
     "pin_shortcut_note": "Click the field and press the keys you want. Backspace turns the shortcut off.",
     "pin_shortcut_needs_modifier": "A pin shortcut needs Ctrl, Alt or Win.",
     "pin_shortcut_taken": "Saved, but another app already uses {0}. Choose another pin shortcut.",
+    "pin_shortcut_in_use": "Another app already uses {0}, so it does nothing. Choose another pin shortcut, or use Pin to display in the tray menu.",
     "pins_capture_note": "Pins use Windows' own screen capture, the same as Teams and Discord. ClawPal never injects anything into games or other apps, so no anti-cheat has a reason to object. Apps that block capture stay blocked.",
     "printer_status_connecting": "Connecting…",
     "printer_status_unreachable": "Can't reach it right now; trying again",
@@ -1386,7 +1387,8 @@
       "printer_status_printing_0",
       "printer_status_0",
       "pin_follows_window",
-      "pin_shortcut_taken"
+      "pin_shortcut_taken",
+      "pin_shortcut_in_use"
     ]
   }
 }

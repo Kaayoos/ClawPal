@@ -99,7 +99,7 @@ Tiles that run things on your PC: mute the mic or the sound, change the volume, 
 
 ### <img src="assets/readme/pixel.png" width="12" height="12" alt=""> Screen Pin
 
-Pin any part of your PC's screen to the display. Press **Win+Shift+P** (or choose **Pin to display** in the tray), drag over a chat, a build dashboard, a stream's chat or a timer, and choose **Snapshot** or **Live**. A live pin follows its window, so it keeps updating when the window is covered or you alt-tab away, or it can show whatever sits in that part of the screen.
+Pin any part of your PC's screen to the display. Press **Win+Alt+P** (or choose **Pin to display** in the tray), drag over a chat, a build dashboard, a stream's chat or a timer, and choose **Snapshot** or **Live**. A live pin follows its window, so it keeps updating when the window is covered or you alt-tab away, or it can show whatever sits in that part of the screen.
 
 <sub>Up to eight pins: swipe or tap the arrows to move between them, tap one to see it pixel for pixel and drag to look around. Pins use Windows' own screen capture, the same as Teams and Discord, and never inject anything into games or other apps. An app that blocks capture stays blocked.</sub>
 

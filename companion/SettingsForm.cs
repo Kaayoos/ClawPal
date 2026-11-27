@@ -356,6 +356,11 @@ internal sealed partial class SettingsForm : ClawWindow
         card.Add(Caption(L.Text("pin_shortcut")));
         card.Add(Row(0, (field, 260), (reset, 160)));
         card.Add(Note(L.Text("pin_shortcut_note")));
+        // Said here too, not only after a save: the shortcut may have been taken since ClawPal started.
+        if (connection.Pins.HotkeyTaken && pinShortcut == config.PinShortcut)
+        {
+            var taken = Note(L.Text("pin_shortcut_in_use", pinShortcut.Text())); taken.ForeColor = ClawTheme.Warning; card.Add(taken);
+        }
         card.Add(Note(L.Text("pins_capture_note")));
     }
     [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern short GetKeyState(int key);

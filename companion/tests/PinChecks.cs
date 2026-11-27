@@ -130,11 +130,11 @@ static class PinChecks
         var sample = new PcStats("pc.stats", 1, 2, "PC", 123, new(50, null, "CPU"), new(null, null, null, null, "GPU"), new(8, 16, 50), new(20, 40), 100);
         using (var none = JsonDocument.Parse(JsonSerializer.Serialize(sample, Protocol.Json)))
             Check(!none.RootElement.TryGetProperty("pins", out _), "telemetry has no pins object while the Pins app is off");
-        var pins = new PinStats("Win+Shift+P", [new(41, "Harbor CI", false, PinContract.Wire(PinState.Ok)), new(42, "Team Chat", true, PinContract.Wire(PinState.Paused))]);
+        var pins = new PinStats("Win+Alt+P", [new(41, "Harbor CI", false, PinContract.Wire(PinState.Ok)), new(42, "Team Chat", true, PinContract.Wire(PinState.Paused))]);
         using var json = JsonDocument.Parse(JsonSerializer.Serialize(sample with { Pins = pins, AutoOpen = new(true, true, true, true, true) }, Protocol.Json));
         var root = json.RootElement.GetProperty("pins");
         var items = root.GetProperty("items");
-        Check(root.GetProperty("hotkey").GetString() == "Win+Shift+P" && items.GetArrayLength() == 2, "pins name the shortcut and list every pin");
+        Check(root.GetProperty("hotkey").GetString() == "Win+Alt+P" && items.GetArrayLength() == 2, "pins name the shortcut and list every pin");
         Check(items[0].GetProperty("id").GetInt32() == 41 && items[0].GetProperty("name").GetString() == "Harbor CI" && !items[0].TryGetProperty("live", out _) &&
               items[0].GetProperty("state").GetString() == "ok", "a snapshot is an id, a name and a state");
         Check(items[1].GetProperty("live").GetBoolean() && items[1].GetProperty("state").GetString() == "paused", "a live pin says so and says how it is");
@@ -163,7 +163,7 @@ static class PinChecks
 
     static void Hotkeys()
     {
-        Check(PinHotkey.Default.Text() == "Win+Shift+P" && PinHotkey.Default.IsValid, "the default shortcut is Win+Shift+P");
+        Check(PinHotkey.Default.Text() == "Win+Alt+P" && PinHotkey.Default.IsValid, "the default shortcut is Win+Alt+P");
         Check(new PinHotkey(PinHotkey.Control | PinHotkey.Alt, 0x70).Text() == "Ctrl+Alt+F1", "shortcuts read the way Windows writes them");
         Check(!new PinHotkey(PinHotkey.Shift, 'P').IsValid && !new PinHotkey(0, 'P').IsValid, "Shift alone or no modifier would start a pin while typing");
         Check(new PinHotkey(0, 0).IsNone && new PinHotkey(0, 0).IsValid && new PinHotkey(0, 0).Text() == "", "no key turns the shortcut off");

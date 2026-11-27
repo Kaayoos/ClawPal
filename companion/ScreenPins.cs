@@ -46,6 +46,10 @@ public sealed class ScreenPins : IDisposable
     public Func<(int Width, int Height)> DisplaySize { get; init; } = () => (800, 480);
 
     public int Count { get { lock (gate) return pins.Count; } }
+    // The shortcut as the display should write it: empty while it is off or another app owns it,
+    // so the display points at the tray menu instead of a shortcut that does nothing.
+    public string Hotkey { get; set; } = "";
+    public bool HotkeyTaken { get; set; }
 
     internal int Add(PinChoice choice)
     {
@@ -315,5 +319,33 @@ internal static class PinDiagnostics
         }
         Say("No frame arrived in five seconds.");
         return 3;
+    }
+}
+
+/* ClawPal.Companion.exe --display-snapshot FILE.png: what the paired display shows now, from its
+   signed GET /snapshot (raw RGB565). For checking a pin on the real display. */
+internal static class DisplaySnapshot
+{
+    public static int Save(string path)
+    {
+        var config = Configuration.Load(recover: false);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var endpoint = Connection.DiscoverAsync(config, timeout.Token).GetAwaiter().GetResult();
+        if (endpoint is null) return 2;
+        using var http = DeviceAuth.For(endpoint, config.Token).CreateClient(TimeSpan.FromSeconds(15));
+        using var response = http.GetAsync($"http://{endpoint.Address}:{Protocol.MonitorPort}/snapshot", timeout.Token).GetAwaiter().GetResult();
+        if (!response.IsSuccessStatusCode) return 3;
+        int width = int.Parse(response.Headers.GetValues("X-Width").First()), height = int.Parse(response.Headers.GetValues("X-Height").First());
+        var data = response.Content.ReadAsByteArrayAsync(timeout.Token).GetAwaiter().GetResult();
+        using var bitmap = new Bitmap(width, height, System.Drawing.Imaging.PixelFormat.Format24bppRgb);
+        for (int y = 0; y < height; ++y)
+            for (int x = 0; x < width; ++x)
+            {
+                int i = (y * width + x) * 2; if (i + 1 >= data.Length) break;
+                int c = data[i] | data[i + 1] << 8;
+                bitmap.SetPixel(x, y, Color.FromArgb((c >> 11 & 31) * 255 / 31, (c >> 5 & 63) * 255 / 63, (c & 31) * 255 / 31));
+            }
+        bitmap.Save(path, System.Drawing.Imaging.ImageFormat.Png);
+        return 0;
     }
 }

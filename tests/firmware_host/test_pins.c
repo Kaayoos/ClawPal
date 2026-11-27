@@ -14,7 +14,7 @@ static bool pins_frame(const char *object, buddy_stats_t *out)
     return telemetry(frame, out);
 }
 
-#define PIN(fields) "{\"hotkey\":\"Win+Shift+P\",\"items\":[{\"id\":7,\"name\":\"Discord\"," fields "}]}"
+#define PIN(fields) "{\"hotkey\":\"Win+Alt+P\",\"items\":[{\"id\":7,\"name\":\"Discord\"," fields "}]}"
 
 static void pins_settings_checks(void)
 {
@@ -62,7 +62,7 @@ static void pins_telemetry_checks(void)
 {
     buddy_stats_t s;
     check(telemetry(telemetry_full, &s) && !s.pins.present && !s.auto_open_pins, "pins: an older companion has no Pins app");
-    check(pins_frame("{\"hotkey\":\"Win+Shift+P\",\"items\":[]}", &s) && s.pins.present && !s.pins.count && !strcmp(s.pins.hotkey, "Win+Shift+P"),
+    check(pins_frame("{\"hotkey\":\"Win+Alt+P\",\"items\":[]}", &s) && s.pins.present && !s.pins.count && !strcmp(s.pins.hotkey, "Win+Alt+P"),
           "pins: nothing pinned yet, with the shortcut to explain");
     check(pins_frame("{\"items\":[]}", &s) && s.pins.present && !s.pins.hotkey[0], "pins: the shortcut may be missing");
     check(pins_frame(PIN("\"live\":true,\"state\":\"ok\""), &s) && s.pins.count == 1 && s.pins.items[0].id == 7 && s.pins.items[0].live &&

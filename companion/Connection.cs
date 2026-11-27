@@ -221,7 +221,7 @@ public sealed class Connection : IDisposable
                             Shortcuts = deckSupported ? new ShortcutStats(deckRev, lit) : null,
                             Mixer = config.DisplaySettings?.Enabled(9) != false ? MixerSnapshot(mixer) : null,
                             Printer = Printers.Snapshot(),
-                            Pins = Pins.Snapshot(config.PinShortcut.Text())
+                            Pins = Pins.Snapshot(Pins.Hotkey)
                         };
                         gaming.SetGpuUsage(sample.Gpu.Usage);
                         sample = sample with { Game = gaming.Snapshot };

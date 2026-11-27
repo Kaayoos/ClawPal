@@ -203,8 +203,9 @@ public sealed class PinPacer(int intervalMs = PinContract.MinFrameIntervalMs)
 public readonly record struct PinHotkey(int Modifiers, int Key)
 {
     public const int Alt = 1, Control = 2, Shift = 4, Win = 8, NoRepeat = 0x4000;
-    // Win+Shift+P: free in Windows and in common apps (Ctrl+Shift+P is VS Code's palette).
-    public static readonly PinHotkey Default = new(Win | Shift, 'P');
+    // Win+Alt+P: Win+Shift+P and Win+Ctrl+P are often taken already, Ctrl+Alt doubles as AltGr on many
+    // keyboards, and Xbox Game Bar's Win+Alt shortcuts leave P free.
+    public static readonly PinHotkey Default = new(Win | Alt, 'P');
     [JsonIgnore] public bool IsNone => Key == 0;
     // A shortcut needs a modifier other than Shift alone, so ordinary typing never starts a pin.
     [JsonIgnore] public bool IsValid => IsNone || ((Modifiers & (Alt | Control | Win)) != 0 && Key is >= 0x08 and <= 0xFE && (Modifiers & ~(Alt | Control | Shift | Win)) == 0);

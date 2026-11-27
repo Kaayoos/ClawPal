@@ -33,7 +33,7 @@ public sealed class Configuration
     public AutoOpenChoice? AutoOpen { get; set; }
     [JsonIgnore] public AutoOpenChoice AutoOpening => AutoOpen ?? AutoOpenChoice.All(AutoOpenApps);
     public void SetAutoOpen(AutoOpenChoice choice) { AutoOpen = choice; AutoOpenApps = choice.Any; }
-    // Screen Pin's shortcut; null keeps the default (Win+Shift+P), Key 0 turns the shortcut off.
+    // Screen Pin's shortcut; null keeps the default (Win+Alt+P), Key 0 turns the shortcut off.
     public PinHotkey? PinHotkey { get; set; }
     [JsonIgnore] public PinHotkey PinShortcut => PinHotkey ?? Companion.PinHotkey.Default;
     // How the last live pin followed what it showed: the window under it (true) or the screen area.
