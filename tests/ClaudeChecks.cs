@@ -1,3 +1,4 @@
+using static LegacyApps;
 using ClawPal.Companion;
 using System.Text;
 using System.Text.Json;
@@ -47,10 +48,10 @@ internal static class ClaudeChecks
         Check(snapshot.Activity!.TotalCount==32&&snapshot.Activity.Items.Length==3,"session enumeration and wire rows are bounded");
         var longRow=Read(JsonSerializer.Serialize(new {session_id="unicode",session_name=new string('ą',80),cwd="C:/"+new string('ł',60)}))!;
         Check(Encoding.UTF8.GetByteCount(longRow.Title)<=63&&Encoding.UTF8.GetByteCount(longRow.Project)<=31,"UTF-8 title and project fit device buffers");
-        var settings=new DeviceSettings {Schema=5,EnabledApps=47,Language="pl",HomeOrder=[2,0,1],Use24h=false,WeatherFahrenheit=true,NightStart=23,NightEnd=7};
+        var settings=new DeviceSettings {Schema=5,EnabledApps=47,Language="pl",HomeOrder=K(2,0,1),Use24h=false,WeatherFahrenheit=true,NightStart=23,NightEnd=7};
         var upgraded=settings.Upgrade();upgraded.Validate();
-        Check(upgraded.Schema==DeviceSettings.CurrentSchema&&upgraded.Theme==Themes.Default&&upgraded.Enabled(7)&&upgraded.HomeOrder.SequenceEqual(settings.HomeOrder)&&upgraded.Language=="pl"&&upgraded.WeatherFahrenheit&&upgraded.NightStart==23,"schema migration adds Claude while retaining all preferences");
-        (upgraded with{HomeOrder=[7],OfflineApp=7}).Validate();Check(DisplayApps.Get(7).Name=="Claude Code","Claude is independently selectable and pinnable");
+        Check(upgraded.Schema==DeviceSettings.CurrentSchema&&upgraded.Theme==Themes.Default&&upgraded.Enabled(Key(7))&&upgraded.HomeOrder.SequenceEqual(settings.HomeOrder)&&upgraded.Language=="pl"&&upgraded.WeatherFahrenheit&&upgraded.NightStart==23,"schema migration adds Claude while retaining all preferences");
+        (upgraded with{HomeOrder=K(7),OfflineApp=Key(7)}).Validate();Check(DisplayApps.Get(Key(7)).Name=="Claude Code","Claude is independently selectable and pinnable");
         string root=Path.Combine(directory,"claude-bridge");string native=Path.Combine(root,"native"),bridge=Path.Combine(root,"bridge");Directory.CreateDirectory(native);
         string path=Path.Combine(native,"settings.json");
         var original="""{"permissions":{"allow":["Read"]},"statusLine":{"type":"command","command":"printf 'existing status'","padding":2},"hooks":{"Stop":[{"matcher":"","hooks":[{"type":"command","command":"echo existing"}]}]}}""";

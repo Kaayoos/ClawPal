@@ -24,7 +24,7 @@ internal sealed partial class SettingsForm
         var yours = p.Add(new ClawSection(L.Text("printers_yours")));
         var entries = preview ? [] : monitor.Book.Entries();
         var statuses = new List<(int Id, Label Label)>();
-        if (!draft.Enabled(10)) yours.Add(Note(L.Text("printers_off_in_apps")));
+        if (!draft.Enabled(DisplayApps.Printer)) yours.Add(Note(L.Text("printers_off_in_apps")));
         if (entries.Count == 0) yours.Add(Note(L.Text("printers_none")));
         foreach (var entry in entries)
         {

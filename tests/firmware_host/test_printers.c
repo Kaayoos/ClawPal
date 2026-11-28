@@ -131,19 +131,19 @@ static void printer_checks(void)
 static void printer_settings_checks(void)
 {
     buddy_settings_t parsed;
-    check(settings("Warsaw", "UTC0", 11, 2047, &parsed) && (parsed.enabled_apps & 1024), "schema 11 settings carry the Printer app");
-    check(settings("Warsaw", "UTC0", 11, 1023, &parsed) && !(parsed.enabled_apps & 1024), "schema 11 settings can turn the Printer app off");
-    check(settings("Warsaw", "UTC0", 10, 1023, &parsed) && (parsed.enabled_apps & 1024), "schema 10 settings saved by older firmware gain the Printer app");
-    check(settings("Warsaw", "UTC0", 9, 511, &parsed) && (parsed.enabled_apps & 1024) && !(parsed.enabled_apps & 512),
+    check(settings("Warsaw", "UTC0", 11, 2047, &parsed) && buddy_settings_app_on(&parsed, "printer"), "schema 11 settings carry the Printer app");
+    check(settings("Warsaw", "UTC0", 11, 1023, &parsed) && !buddy_settings_app_on(&parsed, "printer"), "schema 11 settings can turn the Printer app off");
+    check(settings("Warsaw", "UTC0", 10, 1023, &parsed) && buddy_settings_app_on(&parsed, "printer"), "schema 10 settings saved by older firmware gain the Printer app");
+    check(settings("Warsaw", "UTC0", 9, 511, &parsed) && buddy_settings_app_on(&parsed, "printer") && !buddy_settings_app_on(&parsed, "audio"),
           "schema 9 settings gain the Printer app and keep Audio off");
     check(!settings("Warsaw", "UTC0", 10, 2047, NULL), "schema 10 settings cannot name a twelfth app bit");
     check(!settings("Warsaw", "UTC0", 11, 4095, NULL), "apps beyond the Printer app are rejected");
-    check(!settings("Warsaw", "UTC0", 14, 4095, NULL), "an unknown newer schema is rejected");
+    check(!settings("Warsaw", "UTC0", 15, 4095, NULL), "an unknown newer schema is rejected");
     cJSON *json = cJSON_Parse("{\"schema\":11,\"enabled_apps\":2047,\"home_order\":[10,0],\"use_24h\":true,\"weather_enabled\":true,"
         "\"city\":\"W\",\"latitude\":1,\"longitude\":2,\"timezone\":\"UTC0\",\"language\":\"en\",\"weather_fahrenheit\":false,"
         "\"dim_behavior\":1,\"dim_after_seconds\":60,\"dim_brightness\":40,\"theme\":\"crab\",\"accent\":\"champagne\",\"show_version\":false,"
         "\"night_enabled\":true,\"night_start\":1,\"night_end\":10,\"offline_app\":1}");
-    check(json && buddy_settings_parse(json, &parsed) && parsed.home_order[0] == 10, "the Printer app can sit on Home");
+    check(json && buddy_settings_parse(json, &parsed) && !strcmp(parsed.home_order[0], "printer"), "the Printer app can sit on Home");
     cJSON_ReplaceItemInObjectCaseSensitive(json, "schema", cJSON_CreateNumber(10));
     check(!buddy_settings_parse(json, &parsed), "schema 10 Home cannot name the Printer app");
     cJSON_ReplaceItemInObjectCaseSensitive(json, "schema", cJSON_CreateNumber(11));

@@ -176,15 +176,69 @@ public sealed record PcStats(string Type, int V, long Seq, string Hostname, long
     // Which apps open themselves on the display; auto_open_apps says whether any does, for older firmware.
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AutoOpenChoice? AutoOpen = null,
     // Screen Pin's pins (ScreenPinContract.cs); omitted while the Pins app is off.
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PinStats? Pins = null);
-/* The apps that open on the display when they start on the PC, one choice each. Pins open for a
-   pin the user has just made; that choice is on unless switched off. */
-public sealed record AutoOpenChoice(bool Music, bool Codex, bool Claude, bool Printer = true, bool Pins = true)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PinStats? Pins = null)
 {
+    /* Sections from app modules (DisplayApp.Telemetry), each under its app's key after the fields
+       above. A display that doesn't know an app ignores its section. */
+    [JsonExtensionData] public Dictionary<string, JsonElement>? Sections { get; init; }
+}
+/* The apps that open on the display by themselves, one choice per app key (telemetry's auto_open).
+   Each app's switch lives in its module (Apps/); an app never chosen for opens by itself, as the
+   Printer and Pins apps always have. Pins open for a pin the user has just made. */
+[JsonConverter(typeof(AutoOpenChoiceConverter))]
+public sealed class AutoOpenChoice : IEquatable<AutoOpenChoice>
+{
+    // The apps older firmware's single auto_open_apps switch covers. Frozen: later apps are not in it.
+    public static readonly string[] Original = ["music", "codex", "claude", "printer"];
+    private readonly SortedDictionary<string, bool> choices = new(StringComparer.Ordinal);
+    public AutoOpenChoice(IEnumerable<KeyValuePair<string, bool>> values) { foreach (var (key, on) in values) choices[key] = on; }
+    public AutoOpenChoice(bool Music, bool Codex, bool Claude, bool Printer = true, bool Pins = true)
+        : this(new Dictionary<string, bool> { ["music"] = Music, ["codex"] = Codex, ["claude"] = Claude, ["printer"] = Printer, ["pins"] = Pins }) { }
+    public bool this[string key] => !choices.TryGetValue(key, out var on) || on;
+    public IReadOnlyDictionary<string, bool> Choices => choices;
+    public bool Music => this["music"];
+    public bool Codex => this["codex"];
+    public bool Claude => this["claude"];
+    public bool Printer => this["printer"];
+    public bool Pins => this["pins"];
+    public AutoOpenChoice With(string key, bool on) => new(choices.Where(c => c.Key != key).Append(new(key, on)));
+    /* Every app in `keys` gets a choice, its default for one never made. */
+    public AutoOpenChoice Including(IEnumerable<string> keys) => new(choices.Concat(keys.Where(k => !choices.ContainsKey(k)).Select(k => new KeyValuePair<string, bool>(k, true))));
     public static AutoOpenChoice All(bool on) => new(on, on, on, on);
     // Older firmware reads only auto_open_apps and opens every app on it, so a new pin, which only
-    // the Pins app understands, never turns it on.
-    [JsonIgnore] public bool Any => Music || Codex || Claude || Printer;
+    // the Pins app understands, never turns it on; nor does any app added since.
+    public bool Any => Original.Any(key => this[key]);
+    public bool Equals(AutoOpenChoice? other) => other is not null && choices.Count == other.choices.Count && choices.All(c => other.choices.TryGetValue(c.Key, out var on) && on == c.Value);
+    public override bool Equals(object? other) => Equals(other as AutoOpenChoice);
+    public override int GetHashCode() => choices.Aggregate(0, (hash, c) => HashCode.Combine(hash, c.Key, c.Value));
+    public static bool operator ==(AutoOpenChoice? a, AutoOpenChoice? b) => a is null ? b is null : a.Equals(b);
+    public static bool operator !=(AutoOpenChoice? a, AutoOpenChoice? b) => !(a == b);
+}
+/* {"music":true,"codex":false,...} on the wire; {"Music":true,...} in the PC app's own settings, as
+   earlier versions saved it. Reading starts from the original five, so a choice saved before the
+   Printer or Pins app keeps them opening by themselves. */
+internal sealed class AutoOpenChoiceConverter : JsonConverter<AutoOpenChoice>
+{
+    public override AutoOpenChoice Read(ref Utf8JsonReader reader, Type type, JsonSerializerOptions options)
+    {
+        if (reader.TokenType != JsonTokenType.StartObject) throw new JsonException();
+        var values = new Dictionary<string, bool> { ["music"] = false, ["codex"] = false, ["claude"] = false, ["printer"] = true, ["pins"] = true };
+        while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
+        {
+            string key = (reader.GetString() ?? "").ToLowerInvariant();
+            reader.Read();
+            if (reader.TokenType is not (JsonTokenType.True or JsonTokenType.False)) throw new JsonException();
+            values[key] = reader.GetBoolean();
+        }
+        return new AutoOpenChoice(values);
+    }
+    public override void Write(Utf8JsonWriter writer, AutoOpenChoice value, JsonSerializerOptions options)
+    {
+        writer.WriteStartObject();
+        foreach (var (key, on) in value.Choices)
+            writer.WriteBoolean(options.PropertyNamingPolicy is null ? char.ToUpperInvariant(key[0]) + key[1..] : key, on);
+        writer.WriteEndObject();
+    }
 }
 // The Audio app's channels: output first, then apps and Windows' sounds, then the microphone.
 public sealed record MixerStats(IReadOnlyList<MixerChannel> Channels);

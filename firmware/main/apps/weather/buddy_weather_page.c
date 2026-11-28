@@ -4,6 +4,7 @@
 #define BUDDY_LANGUAGE_LVGL
 #include "buddy_language.h"
 #include "buddy_weather_page.h"
+#include "buddy_app.h"
 #include "buddy_weather_icon.h"
 #include "board.h"
 #include "buddy_weather_animation.h"
@@ -401,4 +402,16 @@ void buddy_weather_page_tick(void)
         for(unsigned s=1;s<SCALE;s++)memcpy(row+s*(SIZE/2),row,SIZE/2);
     }
     lv_img_cache_invalidate_src(&weather_ui.frame);lv_img_set_src(weather_ui.crab,&weather_ui.frame);lv_obj_invalidate(weather_ui.crab);
+}
+
+/* The live weather mark beside a reading: Home's Weather row and the Clock's forecast line. */
+void buddy_weather_page_draw_mark(lv_event_t *event)
+{
+    const buddy_app_env_t *env = buddy_ui_env();
+    if (!env->weather->available) return;
+    lv_area_t area;
+    lv_obj_get_coords(lv_event_get_target(event), &area);
+    int scale = lv_obj_get_width(lv_event_get_target(event)) >= 56 ? 2 : 1;
+    buddy_weather_icon_draw(lv_event_get_draw_ctx(event), area.x1, area.y1, scale, env->weather->code, env->weather->is_day,
+                            env->active_app == BUDDY_APP_HOME ? BUDDY_COLOR_BG : BUDDY_COLOR_CLOCK_BG);
 }

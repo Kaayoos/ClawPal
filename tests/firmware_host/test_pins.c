@@ -19,33 +19,33 @@ static bool pins_frame(const char *object, buddy_stats_t *out)
 static void pins_settings_checks(void)
 {
     buddy_settings_t parsed;
-    check(settings("Warsaw", "UTC0", 13, 4095, &parsed) && (parsed.enabled_apps & 2048), "schema 13 settings carry the Pins app");
-    check(settings("Warsaw", "UTC0", 13, 2047, &parsed) && !(parsed.enabled_apps & 2048) && (parsed.enabled_apps & 1024), "schema 13 settings can turn Pins off alone");
-    check(settings("Warsaw", "UTC0", 12, 2047, &parsed) && (parsed.enabled_apps & 2048) && !parsed.hide_frame, "schema 12 settings gain Pins and keep their frame");
+    check(settings("Warsaw", "UTC0", 13, 4095, &parsed) && buddy_settings_app_on(&parsed, "pins"), "schema 13 settings carry the Pins app");
+    check(settings("Warsaw", "UTC0", 13, 2047, &parsed) && !buddy_settings_app_on(&parsed, "pins") && buddy_settings_app_on(&parsed, "printer"), "schema 13 settings can turn Pins off alone");
+    check(settings("Warsaw", "UTC0", 12, 2047, &parsed) && buddy_settings_app_on(&parsed, "pins") && !parsed.hide_frame, "schema 12 settings gain Pins and keep their frame");
     check(settings_look("Warsaw", "UTC0", 12, 2047, "\"theme\":\"crabv2\",\"accent\":\"champagne\",\"show_version\":false,\"hide_frame\":true,", &parsed) &&
-          parsed.hide_frame && (parsed.enabled_apps & 2048), "schema 12 settings keep a hidden frame hidden");
-    check(settings("Warsaw", "UTC0", 11, 1023, &parsed) && (parsed.enabled_apps & 2048) && !(parsed.enabled_apps & 1024),
+          parsed.hide_frame && buddy_settings_app_on(&parsed, "pins"), "schema 12 settings keep a hidden frame hidden");
+    check(settings("Warsaw", "UTC0", 11, 1023, &parsed) && buddy_settings_app_on(&parsed, "pins") && !buddy_settings_app_on(&parsed, "printer"),
           "schema 11 settings gain Pins and keep the Printer app off");
     bool all = true;
     for (int schema = 2; schema <= 12; ++schema) {
         int apps = schema == 2 ? 63 : schema < 6 ? 127 : schema < 8 ? 255 : schema < 9 ? 511 : schema < 11 ? 1023 : 2047;
-        all = all && settings("Warsaw", "UTC0", schema, apps, &parsed) && (parsed.enabled_apps & 2048);
+        all = all && settings("Warsaw", "UTC0", schema, apps, &parsed) && buddy_settings_app_on(&parsed, "pins");
     }
     check(all, "every older schema from 2 to 12 still parses and gains Pins");
     check(!settings("Warsaw", "UTC0", 12, 4095, NULL), "schema 12 settings cannot name a twelfth app");
     check(!settings("Warsaw", "UTC0", 13, 8191, NULL), "apps beyond Pins are rejected");
     check(!settings_look("Warsaw", "UTC0", 13, 4095, "\"theme\":\"crab\",\"accent\":\"champagne\",\"show_version\":false,", NULL), "schema 13 still says whether the frame is hidden");
-    check(!settings("Warsaw", "UTC0", 14, 4095, NULL), "an unknown newer schema is rejected");
+    check(!settings("Warsaw", "UTC0", 15, 4095, NULL), "an unknown newer schema is rejected");
     cJSON *json = cJSON_Parse("{\"schema\":13,\"enabled_apps\":4095,\"home_order\":[11,0],\"use_24h\":true,\"weather_enabled\":true,"
         "\"city\":\"W\",\"latitude\":1,\"longitude\":2,\"timezone\":\"UTC0\",\"language\":\"en\",\"weather_fahrenheit\":false,"
         "\"dim_behavior\":1,\"dim_after_seconds\":60,\"dim_brightness\":40,\"theme\":\"crab\",\"accent\":\"champagne\",\"show_version\":false,"
         "\"hide_frame\":false,\"night_enabled\":true,\"night_start\":1,\"night_end\":10,\"offline_app\":1}");
-    check(json && buddy_settings_parse(json, &parsed) && parsed.home_order[0] == 11, "Pins can sit on Home");
+    check(json && buddy_settings_parse(json, &parsed) && !strcmp(parsed.home_order[0], "pins"), "Pins can sit on Home");
     cJSON *saved = buddy_settings_json(&parsed);
     const cJSON *schema = cJSON_GetObjectItemCaseSensitive(saved, "schema");
     buddy_settings_t again;
-    check(saved && cJSON_IsNumber(schema) && schema->valueint == 13 && buddy_settings_parse(saved, &again) && again.enabled_apps == 4095 && again.home_order[0] == 11,
-          "settings are saved as schema 13 and read back");
+    check(saved && cJSON_IsNumber(schema) && schema->valueint == 14 && buddy_settings_parse(saved, &again) && !again.apps_off[0] && !strcmp(again.home_order[0], "pins"),
+          "settings are saved as schema 14 and read back");
     cJSON_Delete(saved);
     cJSON_ReplaceItemInObjectCaseSensitive(json, "schema", cJSON_CreateNumber(12));
     cJSON_ReplaceItemInObjectCaseSensitive(json, "enabled_apps", cJSON_CreateNumber(2047));

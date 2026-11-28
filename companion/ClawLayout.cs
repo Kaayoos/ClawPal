@@ -116,12 +116,12 @@ internal sealed class ClawRow : Panel
 /* An app ready to add to Home: its icon and name, with a plus that turns orange under the pointer. */
 internal sealed class AppChip : ClawButton
 {
-    internal int AppId { get; }
+    internal DisplayApp App { get; }
     /* false: just shows the app, as setup's list of what the display will have. */
     private readonly bool adds;
     internal AppChip(DisplayApp app, bool adds = true)
     {
-        AppId = app.Id; this.adds = adds; Text = app.Name; Size = new(170, 52); Font = ClawTheme.Font(ClawTheme.Body, true);
+        App = app; this.adds = adds; Text = app.Name; Size = new(170, 52); Font = ClawTheme.Font(ClawTheme.Body, true);
         AccessibleName = adds ? L.Text("add_app_to_home", app.Name) : app.Name; TextAlign = ContentAlignment.MiddleLeft;
         if (!adds) { Cursor = Cursors.Default; TabStop = false; }
     }
@@ -132,7 +132,7 @@ internal sealed class AppChip : ClawButton
         ClawTheme.Fill(g, hot ? (raised ? ClawTheme.Pressed : ClawTheme.Raised) : raised ? ClawTheme.Raised : ClawTheme.Surface, new Rectangle(0, 0, Width, Height));
         int icon = Math.Min(LogicalToDeviceUnits(24), Height - 20), left = LogicalToDeviceUnits(12), plus = LogicalToDeviceUnits(18);
         int textLeft = left + icon + LogicalToDeviceUnits(10), textRight = Width - (adds ? plus + LogicalToDeviceUnits(18) : 10);
-        AppArtwork.Draw(g, AppId, new Rectangle(left, (Height - icon) / 2, icon, icon));
+        AppArtwork.Draw(g, App, new Rectangle(left, (Height - icon) / 2, icon, icon));
         ClawTheme.Text(g, Text, Font, Enabled ? ClawTheme.Ink : ClawTheme.Faint, new Rectangle(textLeft, 0, Math.Max(1, textRight - textLeft), Height));
         if (adds)
         {

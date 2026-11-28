@@ -132,6 +132,16 @@ Once a second, sooner when something changes, the PC app sends one unfragmented 
 - With no valid frame for ten seconds, the display closes the connection and shows the PC as
   offline.
 
+Each optional object belongs to one display app, which reads it itself: the display hands every
+app its own object (`firmware/main/network/buddy_telemetry_sections.c` lists them, and each
+parser sits in the app's folder), and the PC app builds it in that app's module. The objects
+that predate this keep their names: `music` (Media), `codex`, `claude`, `game` (PC Monitor),
+`shortcuts`, `mixer` (Audio), `printer` and `pins`. An app added later sends its object under its
+own key from settings, such as `"hello":{...}`, after the fields above. Nothing else changed on
+the wire, so any PC app works with any firmware here: a display ignores an app's object it
+doesn't know, and an app whose object is missing shows that the PC doesn't offer it yet. A new
+app's object can't use a key the frame already has. See [ADDING-AN-APP.md](ADDING-AN-APP.md).
+
 The optional objects are described with their apps in [ARCHITECTURE.md](ARCHITECTURE.md)
 (music, shortcuts, mixer, away) and [CLAUDE.md](CLAUDE.md) (claude). Their exact fields and
 limits are in [buddy_telemetry_parse.c](../firmware/main/network/buddy_telemetry_parse.c).

@@ -26,6 +26,7 @@
 #include "buddy_pin_jpeg.h"
 #define BUDDY_LANGUAGE_LVGL
 #include "buddy_language.h"
+#include "sim_scene.h"
 
 #define W BOARD_DISPLAY_WIDTH
 #define H BOARD_DISPLAY_HEIGHT
@@ -193,19 +194,31 @@ static buddy_stats_t stats;
 static buddy_weather_t weather;
 static uint64_t sequence;
 
+/* Settings by the apps' old numbers: a bit per app on, Home's shortcuts by number. */
+static void sim_apps(unsigned enabled, const uint8_t *order, unsigned count)
+{
+    static const char *const keys[] = { "pc_monitor", "clock", "music", "timer", "codex", "home", "weather", "claude", "shortcuts", "audio", "printer", "pins" };
+    settings.apps_off[0] = 0;
+    for (unsigned app = 0; app < 12; ++app)
+        if (!(enabled & (1U << app))) {
+            if (settings.apps_off[0]) strcat(settings.apps_off, ",");
+            strcat(settings.apps_off, keys[app]);
+        }
+    settings.home_count = (uint8_t)count;
+    for (unsigned i = 0; i < count; ++i) snprintf(settings.home_order[i], sizeof(settings.home_order[i]), "%s", keys[order[i]]);
+}
+
 static void base_settings(const uint8_t *order, unsigned count)
 {
     memset(&settings, 0, sizeof(settings));
     settings.revision = 1;
-    settings.enabled_apps = 1023;
-    settings.home_count = (uint8_t)count;
-    memcpy(settings.home_order, order, count);
+    sim_apps(1023, order, count);
     settings.use_24h = true;
     settings.weather_enabled = true;
     settings.weather_fahrenheit = false;
     settings.dim_behavior = 1; settings.dim_brightness = 40; settings.dim_after_seconds = 60;
     settings.night_enabled = true; settings.night_start = 1; settings.night_end = 10;
-    settings.offline_app = 1;
+    snprintf(settings.offline_app, sizeof(settings.offline_app), "clock");
     settings.theme = sim_theme; settings.accent = sim_accent; settings.hide_frame = sim_hide_frame;
     snprintf(settings.language, sizeof(settings.language), "en");
     snprintf(settings.city, sizeof(settings.city), "Warsaw");
@@ -608,7 +621,7 @@ static void bambu(buddy_print_state_t state, buddy_print_reason_t reason, unsign
 static int printer_scenes(void)
 {
     static const uint8_t order[]={0,2,4,7,10};
-    settings.enabled_apps=2047;settings.home_count=5;memcpy(settings.home_order,order,5);buddy_ui_apply_settings(&settings);
+    sim_apps(2047,order,5);buddy_ui_apply_settings(&settings);
     // Agents idle and nobody waiting, so only the printer can open an app by itself.
     stats.codex.running=stats.claude.running=false;stats.claude.activity.items[1].state[0]=0;snprintf(stats.claude.activity.items[1].state,16,"completed");
     stats.auto_open_apps=stats.auto_open_printer=true;printers_idle();send_stats();live(1500);
@@ -732,7 +745,7 @@ static void pin_swipe(int from_x, int to_x)
 static int pins_scenes(void)
 {
     static const uint8_t order[] = {0,2,4,7,11};
-    settings.enabled_apps = 4095; settings.home_count = 5; memcpy(settings.home_order, order, 5); buddy_ui_apply_settings(&settings);
+    sim_apps(4095, order, 5); buddy_ui_apply_settings(&settings);
     // Agents idle and nobody waiting, so nothing else opens by itself.
     stats.codex.running = stats.claude.running = false; stats.claude.activity.items[1].state[0] = 0; snprintf(stats.claude.activity.items[1].state, 16, "completed");
     stats.auto_open_pins = true;
@@ -918,6 +931,20 @@ static int lyrics_scenes(void){
     memset(&stats.music.lyrics,0,sizeof(stats.music.lyrics));send_stats();live(400);if(shows_line(BT(BT_LYRICS)))return 83;save_frame("lyrics-off");
     return 0;
 }
+/* What app scenes in scenes/ may use (sim_scene.h). */
+buddy_stats_t *sim_stats(void){return &stats;}
+void sim_send(void){send_stats();}
+void sim_live(double ms){live(ms);}
+void sim_save(const char *name){save_frame(name);}
+bool sim_shows(const char *text){return find_label(lv_scr_act(),text)!=NULL;}
+void sim_tap(const char *text){tap_label(text);}
+int sim_width(void){return W;}
+bool sim_open(const char *key){
+    const buddy_app_def_t *app=buddy_apps_find_key(key);
+    if(!app||!buddy_ui_select_app((buddy_app_t)app->id))return false;
+    live(1400);return buddy_ui_get_state().active_app==app->id;
+}
+
 int main(int argc,char **argv){
     if(argc<2)return 2;snprintf(out_dir,sizeof(out_dir),"%s",argv[1]);
     for(unsigned i=0;argc>2&&i<BUDDY_THEME_COUNT;++i)if(!strcmp(argv[2],buddy_theme_ids[i]))sim_theme=(uint8_t)i;
@@ -927,6 +954,12 @@ int main(int argc,char **argv){
     if(argc>4&&!strcmp(argv[4],"printer"))return printer_scenes();
     if(argc>4&&!strcmp(argv[4],"pins"))return pins_scenes();
     if(argc>4&&!strcmp(argv[4],"monitor"))return monitor_scenes();
+    // An app's own scenes: scenes/<key>.c.
+    if(argc>5&&!strcmp(argv[4],"app")){
+        // Nobody waiting, so no alert covers the app.
+        stats.codex.running=stats.claude.running=false;snprintf(stats.claude.activity.items[1].state,16,"completed");send_stats();live(1000);
+        if(buddy_ui_get_state().needs_you)return 79;
+        return sim_app_scene(argv[5]);}
     music_playing("Golden Hour Drive","Neon Harbor","Coastline Sessions",71,204);send_stats();
     // A task waiting for an answer covers every app; Show on PC asks the companion to bring it forward.
     live(400);if(!buddy_ui_get_state().needs_you||!find_label(lv_scr_act(),BT(BT_CLAUDE_CODE_NEEDS_YOU)))return 40;

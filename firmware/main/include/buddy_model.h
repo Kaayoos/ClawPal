@@ -246,6 +246,8 @@ typedef struct {
     buddy_pin_t items[BUDDY_PINS];
 } buddy_pins_t;
 
+/* new-app.py adds app data types above this line */
+
 typedef struct {
     char hostname[64];
     char cpu_name[96];
@@ -284,4 +286,5 @@ typedef struct {
     buddy_mixer_t mixer;
     buddy_printers_t printers;
     buddy_pins_t pins;
+    /* new-app.py adds app data above this line */
 } buddy_stats_t;

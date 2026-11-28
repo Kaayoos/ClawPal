@@ -6,10 +6,9 @@
 #include "buddy_home.h"
 #include "board.h"
 #include "buddy_app_icons.h"
-#include "buddy_shortcuts_page.h"
-#include "buddy_audio_page.h"
-#include "buddy_printer_page.h"
-#include "buddy_pins_page.h"
+#include "buddy_app.h"
+#include "buddy_ui_kit.h"
+#include "esp_app_desc.h"
 #include "buddy_home_logos.h"
 #include "buddy_clock_font.h"
 #include "buddy_music_font.h"
@@ -47,9 +46,12 @@ static const home_quotes_t quotes[BUDDY_MASCOT_STATE_COUNT] = {
 
 static struct {
     lv_obj_t *page, *time, *date, *crab, *greeting, *wifi, *rows_end;
-    lv_obj_t *statuses[BUDDY_APP_COUNT], *rows[BUDDY_APP_COUNT], *titles[BUDDY_APP_COUNT], *weather_icon;
+    lv_obj_t *statuses[BUDDY_APPS_MAX], *rows[BUDDY_APPS_MAX], *titles[BUDDY_APPS_MAX];
+    /* Rows that draw something live (Weather's conditions) are redrawn with each refresh. */
+    lv_obj_t *live_icons[4];
+    unsigned live_count;
     /* Without a mascot the left side is a desk clock: the time, the day and month, and the week. */
-    lv_obj_t *week, *week_days[7], *week_mark, *lines[BUDDY_APP_COUNT];
+    lv_obj_t *week, *week_days[7], *week_mark, *lines[BUDDY_APPS_MAX];
     int rows_top, week_today;
     lv_img_dsc_t frame;
     uint8_t *pixels;
@@ -177,7 +179,12 @@ static void create_week(int x, int y, int width)
     lv_obj_add_flag(home.week, LV_OBJ_FLAG_HIDDEN);
 }
 
-lv_obj_t *buddy_home_create(lv_obj_t *screen, lv_event_cb_t open_app, lv_event_cb_t weather_icon)
+static void open_app(lv_event_t *event)
+{
+    buddy_ui_select_app((buddy_app_t)(uintptr_t)lv_event_get_user_data(event));
+}
+
+lv_obj_t *buddy_home_create(lv_obj_t *screen)
 {
     /* The 320 x 240 screen has no room for the crab: both looks share the centred clock there. */
     const bool crab = buddy_theme_has_mascot() && BOARD_DISPLAY_HEIGHT >= 400;
@@ -221,8 +228,6 @@ lv_obj_t *buddy_home_create(lv_obj_t *screen, lv_event_cb_t open_app, lv_event_c
     /* Inside a case the Wi-Fi mark steps in from the frame. */
     home.wifi = buddy_theme_case() ? plain(home.page, 734, 14, 38, 32) : plain(home.page, 744, 9, 38, 32);
     lv_obj_add_event_cb(home.wifi, draw_wifi, LV_EVENT_DRAW_MAIN, NULL);
-    const char *names[] = { BT(BT_PC_MONITOR), BT(BT_CLOCK), BT(BT_MUSIC), BT(BT_TIMER), BT(BT_CODEX), BT(BT_HOME), BT(BT_WEATHER), BT(BT_CLAUDE), BT(BT_SHORTCUTS), BT(BT_AUDIO), BT(BT_PRINTER), BT(BT_PINS) };
-    _Static_assert(sizeof(names) / sizeof(names[0]) == BUDDY_APP_COUNT, "Home needs a name for every app");
     /* The smallest screen uses slimmer rows so three shortcuts fit a view. */
     const bool tiny = BOARD_DISPLAY_HEIGHT < 400, square = buddy_theme.square;
     /* Square looks set each shortcut on a solid block, its icon inset from the block's edge. */
@@ -230,8 +235,10 @@ lv_obj_t *buddy_home_create(lv_obj_t *screen, lv_event_cb_t open_app, lv_event_c
     const int icon_box = tiny ? 44 : 66, text_x = (tiny ? 58 : 82) + inset;
     /* Blocks end on the page's usual right margin, clear of the case. */
     const int row_w = square ? 308 : 316, text_w = square ? row_w - text_x - inset : 234;
-    for (unsigned app = 0; app < BUDDY_APP_COUNT; ++app) {
-        if (app == BUDDY_APP_HOME) continue;
+    /* A row for every other app that fits this screen, in the order of their numbers. */
+    for (unsigned app = 0; app < BUDDY_APPS_MAX; ++app) {
+        const buddy_app_def_t *def = buddy_apps_find(app);
+        if (!def || (def->flags & BUDDY_APP_ALWAYS) || !buddy_apps_fits(def)) continue;
         lv_obj_t *row = plain(home.page, 464, 67, row_w, 78); home.rows[app] = row;
         lv_obj_add_flag(row, LV_OBJ_FLAG_CLICKABLE); lv_obj_set_style_radius(row, buddy_theme_round(10), 0);
         if (square) { lv_obj_set_style_bg_color(row, lv_color_hex(BUDDY_COLOR_SURFACE), 0); lv_obj_set_style_bg_opa(row, LV_OPA_COVER, 0); }
@@ -239,13 +246,12 @@ lv_obj_t *buddy_home_create(lv_obj_t *screen, lv_event_cb_t open_app, lv_event_c
         lv_obj_add_event_cb(row, open_app, LV_EVENT_CLICKED, (void *)(uintptr_t)app);
         lv_obj_t *icon = plain(row, inset, tiny ? 7 : 2, icon_box, icon_box);
         lv_obj_set_style_border_width(icon, square ? 0 : 1, 0); lv_obj_set_style_border_color(icon, lv_color_hex(HOME_SEAM), 0); lv_obj_set_style_radius(icon, buddy_theme_round(tiny ? 10 : 12), 0);
-        if (app == BUDDY_APP_WEATHER) {
-            /* The mark draws at 26 px per scale step: one step, centred, on the slimmer rows. */
-            home.weather_icon = tiny ? plain(icon, 9, 9, 26, 26) : plain(icon, 5, 5, 56, 56);
-            lv_obj_add_event_cb(home.weather_icon, weather_icon, LV_EVENT_DRAW_MAIN, NULL);
+        if (def->home_icon) {
+            lv_obj_t *live = def->home_icon(icon, icon_box);
+            if (live && home.live_count < sizeof(home.live_icons) / sizeof(home.live_icons[0])) home.live_icons[home.live_count++] = live;
         } else if (tiny) buddy_app_icon_create(icon, (buddy_app_t)app, 6, 6, 32);
         else buddy_app_icon_create(icon,(buddy_app_t)app,5,5,56);
-        home.titles[app] = label(row, names[app], text_x, tiny ? 6 : 4, text_w, &buddy_language_font_24, HOME_INK);
+        home.titles[app] = label(row, BT(def->name), text_x, tiny ? 6 : 4, text_w, &buddy_language_font_24, HOME_INK);
         home.statuses[app] = label(row, BT(BT_WAITING), text_x, tiny ? 32 : 38, text_w, &buddy_language_font_20, HOME_SECONDARY);
         lv_obj_set_height(home.statuses[app], tiny ? 20 : 27);
         if (!crab && !square) {
@@ -279,7 +285,7 @@ lv_obj_t *buddy_home_create(lv_obj_t *screen, lv_event_cb_t open_app, lv_event_c
         lv_obj_set_pos(home.greeting,12,190);lv_obj_set_width(home.greeting,w-24);lv_obj_set_height(home.greeting,30);lv_obj_set_style_text_font(home.greeting,&buddy_language_font_16,0);
         lv_obj_add_flag(seam,LV_OBJ_FLAG_HIDDEN);lv_obj_add_flag(home.wifi,LV_OBJ_FLAG_HIDDEN);
         int text_w=tiny?w-24-text_x-8:w-110;
-        for(unsigned app=0;app<BUDDY_APP_COUNT;++app)if(home.rows[app]){lv_obj_set_x(home.rows[app],12);lv_obj_set_width(home.rows[app],w-24);lv_obj_set_width(home.titles[app],text_w);lv_obj_set_style_text_font(home.titles[app],&buddy_language_font_20,0);lv_obj_set_width(home.statuses[app],text_w);lv_obj_set_style_text_font(home.statuses[app],tiny?&buddy_language_font_14:&buddy_language_font_16,0);if(home.lines[app])lv_obj_set_width(home.lines[app],w-24-text_x);}
+        for(unsigned app=0;app<BUDDY_APPS_MAX;++app)if(home.rows[app]){lv_obj_set_x(home.rows[app],12);lv_obj_set_width(home.rows[app],w-24);lv_obj_set_width(home.titles[app],text_w);lv_obj_set_style_text_font(home.titles[app],&buddy_language_font_20,0);lv_obj_set_width(home.statuses[app],text_w);lv_obj_set_style_text_font(home.statuses[app],tiny?&buddy_language_font_14:&buddy_language_font_16,0);if(home.lines[app])lv_obj_set_width(home.lines[app],w-24-text_x);}
         if(tiny){
             /* Scrolling settles on a shortcut row, or back on the clock: never half a row. The padding
              * lets the last three rows reach the top of the view, and the end mark gives even one
@@ -287,7 +293,7 @@ lv_obj_t *buddy_home_create(lv_obj_t *screen, lv_event_cb_t open_app, lv_event_c
             for(uint32_t i=0;i<lv_obj_get_child_cnt(home.page);++i)lv_obj_clear_flag(lv_obj_get_child(home.page,i),LV_OBJ_FLAG_SNAPPABLE);
             lv_obj_t *start=plain(home.page,0,0,2,2);lv_obj_add_flag(start,LV_OBJ_FLAG_SNAPPABLE);
             home.rows_end=plain(home.page,0,home.rows_top+BOARD_DISPLAY_HEIGHT-44-2,2,2);lv_obj_clear_flag(home.rows_end,LV_OBJ_FLAG_SNAPPABLE);
-            for(unsigned app=0;app<BUDDY_APP_COUNT;++app)if(home.rows[app])lv_obj_add_flag(home.rows[app],LV_OBJ_FLAG_SNAPPABLE);
+            for(unsigned app=0;app<BUDDY_APPS_MAX;++app)if(home.rows[app])lv_obj_add_flag(home.rows[app],LV_OBJ_FLAG_SNAPPABLE);
             lv_obj_set_scroll_snap_y(home.page,LV_SCROLL_SNAP_START);lv_obj_set_style_pad_bottom(home.page,10,0);
         }
     }
@@ -307,10 +313,16 @@ static bool local_now(struct tm *local)
     return true;
 }
 
-void buddy_home_update(const buddy_stats_t *stats, bool connected, bool wifi, bool codex_cached,
-                       const char *time, const char *date, const buddy_weather_t *weather)
+/* Reads the shell's state and asks every app for its row's status. */
+void buddy_home_refresh(void)
 {
     if (!home.page) return;
+    const buddy_app_env_t *env = buddy_ui_env();
+    const bool connected = buddy_ui_pc_fresh();
+    const buddy_stats_t *stats = env->have_stats ? env->stats : NULL;
+    const bool wifi = env->connection == BUDDY_WIFI_READY || env->connection == BUDDY_PC_CONNECTED ||
+        (env->connection == BUDDY_PC_OFFLINE && env->ip[0]);
+    const char *time = env->time_text, *date = env->date_text;
     home.connected = connected;
     home.codex_working = connected && stats && ((stats->codex.activity.available &&
         !stats->codex.activity.stale && stats->codex.activity.working_count > 0) ||
@@ -324,35 +336,12 @@ void buddy_home_update(const buddy_stats_t *stats, bool connected, bool wifi, bo
     }
     if (home.wifi_ready != wifi) { home.wifi_ready = wifi; lv_obj_invalidate(home.wifi); }
     set_text(home.time, time); if (!home.week) set_text(home.date, date);
-    set_text(home.statuses[0], connected ? BT(BT_ONLINE) : wifi ? BT(BT_PC_OFFLINE) : BT(BT_CONNECTING_5F04AE));
     char value[80];
-    const buddy_codex_window_t *window = stats && stats->codex.primary.available ? &stats->codex.primary : stats ? &stats->codex.secondary : NULL;
-    if (connected && stats && stats->codex.available && window && window->available && isfinite(window->remaining_percent))
-        snprintf(value, sizeof(value), BT(BT_0F_LEFT_S), window->remaining_percent, codex_cached ? BT(BT_CACHED) : "");
-    else snprintf(value, sizeof(value), "%s", connected && stats && stats->codex.running ? BT(BT_LIMITS_UNAVAILABLE) : BT(BT_NOT_RUNNING));
-    set_text(home.statuses[BUDDY_APP_CODEX], value);
-    window = stats && stats->claude.primary.available ? &stats->claude.primary : stats ? &stats->claude.secondary : NULL;
-    if (connected && stats && stats->claude.available && window && window->available && isfinite(window->remaining_percent))
-        snprintf(value, sizeof(value), BT(BT_0F_LEFT_S), window->remaining_percent, stats->claude.stale ? BT(BT_CACHED) : "");
-    else snprintf(value, sizeof(value), "%s", connected && stats && stats->claude.running ? BT(BT_LIMITS_UNAVAILABLE) : BT(BT_NOT_RUNNING));
-    set_text(home.statuses[BUDDY_APP_CLAUDE], value);
-    set_text(home.statuses[BUDDY_APP_SHORTCUTS], buddy_shortcuts_page_status());
-    set_text(home.statuses[BUDDY_APP_AUDIO], buddy_audio_page_status());
-    set_text(home.statuses[BUDDY_APP_PRINTER], buddy_printer_page_status());
-    set_text(home.statuses[BUDDY_APP_PINS], buddy_pins_page_status());
-    set_text(home.statuses[2], connected && stats && stats->music.available && stats->music.playing ?
-        (stats->music.title[0] ? stats->music.title : BT(BT_PLAYING)) : BT(BT_NOT_PLAYING));
-    if (weather->available) {
-        char temperature[24];buddy_settings_t settings=buddy_settings_get();
-        buddy_weather_format_temperature(temperature,sizeof(temperature),weather->temperature_c,settings.weather_fahrenheit);
-        snprintf(value,sizeof(value),"%s%s",temperature,weather->stale?BT(BT_CACHED):"");
+    for (unsigned app = 0; app < BUDDY_APPS_MAX; ++app) {
+        const buddy_app_def_t *def = home.statuses[app] ? buddy_apps_find(app) : NULL;
+        if (def && def->status) set_text(home.statuses[app], def->status(value, sizeof(value), true));
     }
-    else snprintf(value, sizeof(value), BT(BT_UNAVAILABLE));
-    set_text(home.statuses[BUDDY_APP_WEATHER], value);
-    set_text(home.statuses[BUDDY_APP_CLOCK], time);
-    buddy_ui_state_t ui = buddy_ui_get_state();
-    snprintf(value, sizeof(value), "%lu:%02lu%s", (unsigned long)(ui.timer_remaining_s / 60), (unsigned long)(ui.timer_remaining_s % 60), ui.timer_running ? BT(BT_RUNNING_12D2CF) : BT(BT_READY_5BA178));
-    set_text(home.statuses[BUDDY_APP_TIMER], value); lv_obj_invalidate(home.weather_icon);
+    for (unsigned i = 0; i < home.live_count; ++i) lv_obj_invalidate(home.live_icons[i]);
     if (!home.week) return;
     /* The week strip names the day, so the date above it keeps only the day and month. */
     struct tm local;
@@ -384,13 +373,15 @@ void buddy_home_update(const buddy_stats_t *stats, bool connected, bool wifi, bo
 void buddy_home_apply_settings(const buddy_settings_t *settings)
 {
     if (!home.page) return;
-    for (unsigned app = 0; app < BUDDY_APP_COUNT; ++app) if (home.rows[app]) lv_obj_add_flag(home.rows[app], LV_OBJ_FLAG_HIDDEN);
+    for (unsigned app = 0; app < BUDDY_APPS_MAX; ++app) if (home.rows[app]) lv_obj_add_flag(home.rows[app], LV_OBJ_FLAG_HIDDEN);
     lv_obj_t *last = NULL;
     const bool tiny = BOARD_DISPLAY_HEIGHT < 400;
     int shown = 0;
     for (unsigned i = 0; i < settings->home_count; ++i) {
-        unsigned app = settings->home_order[i];
-        if (app >= BUDDY_APP_COUNT || app == BUDDY_APP_HOME || !(settings->enabled_apps & (1U << app))) continue;
+        /* Keys of apps this display does not have are kept in settings but have no row. */
+        const buddy_app_def_t *def = buddy_apps_find_key(settings->home_order[i]);
+        if (!def || def->id >= BUDDY_APPS_MAX || !home.rows[def->id] || (def->flags & BUDDY_APP_ALWAYS) || !buddy_settings_app_on(settings, def->key)) continue;
+        unsigned app = def->id;
         lv_obj_t *row = home.rows[app];
         /* The smallest screen packs the rows it shows, 64 px apart. */
         lv_obj_set_y(row,tiny?(home.rows_top?home.rows_top:132)+shown*64:BOARD_DISPLAY_WIDTH<800?(home.rows_top?home.rows_top:228)+(int)i*76:(settings->home_count > 4 ? 49 + (int)i * 76 : 67 + (int)i * 89));
@@ -404,7 +395,7 @@ void buddy_home_apply_settings(const buddy_settings_t *settings)
      * to settle. Without shortcuts there is nothing below the clock to scroll to. */
     if (tiny) {
         if (home.rows_end) { if (shown) lv_obj_clear_flag(home.rows_end, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(home.rows_end, LV_OBJ_FLAG_HIDDEN); }
-        for (unsigned app = 0; app < BUDDY_APP_COUNT; ++app) if (home.rows[app]) {
+        for (unsigned app = 0; app < BUDDY_APPS_MAX; ++app) if (home.rows[app]) {
             int row = (lv_obj_get_y(home.rows[app]) - home.rows_top) / 64;
             if (!lv_obj_has_flag(home.rows[app], LV_OBJ_FLAG_HIDDEN) && (row == 0 || row <= shown - 3)) lv_obj_add_flag(home.rows[app], LV_OBJ_FLAG_SNAPPABLE);
             else lv_obj_clear_flag(home.rows[app], LV_OBJ_FLAG_SNAPPABLE);
@@ -444,3 +435,35 @@ void buddy_home_tick(void)
     }
     lv_img_cache_invalidate_src(&home.frame); lv_img_set_src(home.crab, &home.frame); lv_obj_invalidate(home.crab);
 }
+
+/* ---- Home's entry: the shell's own home base, always on ---- */
+static lv_obj_t *create(lv_obj_t *screen) { return buddy_home_create(screen); }
+static void show(bool shown) { kit_visible(home.page, shown); }
+static void settings(const buddy_settings_t *settings, bool enabled) { (void)enabled; buddy_home_apply_settings(settings); buddy_home_refresh(); }
+static void weather_changed(const buddy_weather_t *weather) { (void)weather; buddy_home_refresh(); }
+static void animate(void) { buddy_home_tick(); }
+static const char *status(char *buffer, size_t size, bool home_row) { (void)buffer; (void)size; (void)home_row; return BT(BT_YOUR_APPS_AND_YOUR_CRAB); }
+/* The shell's crab idles on Home; Home's own crab keeps its moods. */
+static buddy_mascot_state_t mascot(void) { return BUDDY_MASCOT_IDLE; }
+/* The firmware's version, only when asked to in the PC app. */
+static unsigned footer(char *buffer, size_t size, bool chip)
+{
+    (void)chip;
+    if (buddy_ui_env()->settings->show_version) snprintf(buffer, size, BT(BT_CLAWPAL_VERSION), esp_app_get_description()->version);
+    return BUDDY_FOOTER_SHORT;
+}
+
+static void icon(buddy_icon_pen_t *pen)
+{
+    buddy_icon_line(pen, 12, 45, 50, 13); buddy_icon_line(pen, 50, 13, 88, 45); buddy_icon_line(pen, 23, 38, 23, 85); buddy_icon_line(pen, 77, 38, 77, 85);
+    buddy_icon_line(pen, 23, 85, 77, 85); buddy_icon_line(pen, 43, 85, 43, 60); buddy_icon_line(pen, 43, 60, 59, 60); buddy_icon_line(pen, 59, 60, 59, 85);
+}
+
+const buddy_app_def_t buddy_home_app = {
+    .id = BUDDY_APP_HOME, .key = "home",
+    .name = BT_HOME, .short_name = BT_HOME, .description = BT_YOUR_BUDDY_AT_A_GLANCE,
+    .sizes = BUDDY_APP_SIZE_ALL, .flags = BUDDY_APP_ALWAYS | BUDDY_APP_YIELDS | BUDDY_APP_OFFLINE,
+    .icon = icon,
+    .create = create, .show = show, .settings = settings, .time_changed = buddy_home_refresh, .weather_changed = weather_changed,
+    .animate = animate, .status = status, .mascot = mascot, .footer = footer,
+};

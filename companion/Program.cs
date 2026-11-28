@@ -82,7 +82,7 @@ internal static class Program
             if (Value(args, "--claude-diagnostics") is { } claudePath) {
                 var usageConfig=Configuration.Load();
                 using var usageTimeout=new CancellationTokenSource(TimeSpan.FromSeconds(15));
-                var stats=new ClaudeUsage {Enabled=()=>usageConfig.DisplaySettings?.Enabled(7)??true,LiveUsageEnabled=()=>usageConfig.ClaudeLiveUsage}.RefreshAsync(usageTimeout.Token).GetAwaiter().GetResult();
+                var stats=new ClaudeUsage {Enabled=()=>usageConfig.DisplaySettings?.Enabled(DisplayApps.Claude)??true,LiveUsageEnabled=()=>usageConfig.ClaudeLiveUsage}.RefreshAsync(usageTimeout.Token).GetAwaiter().GetResult();
                 var safe=new { stats.Running,stats.Available,stats.Stale,stats.Status,stats.AgeS,stats.Primary,stats.Secondary,
                     WorkingCount=stats.Activity?.WorkingCount??0,TaskCount=stats.Activity?.TotalCount??0 };
                 File.WriteAllText(claudePath,JsonSerializer.Serialize(safe,Protocol.Json));return 0;
@@ -252,7 +252,7 @@ internal sealed class TrayContext : ApplicationContext
         menu.Items.Add(pinItem);
         menu.Items.Add(clearPinsItem);
         menu.Opening+=(_,_)=>{foreach(ToolStripItem item in menu.Items)item.Text=L.Retranslate(item.Text??"");
-            bool pins=config.DisplaySettings?.Enabled(11)!=false;pinItem.Visible=pins;clearPinsItem.Visible=pins;clearPinsItem.Enabled=connection.Pins.Count>0;
+            bool pins=config.DisplaySettings?.Enabled(DisplayApps.Pins)!=false;pinItem.Visible=pins;clearPinsItem.Visible=pins;clearPinsItem.Enabled=connection.Pins.Count>0;
             pinItem.ShortcutKeyDisplayString=pinHotkey.Registered?config.PinShortcut.Text():null;};
         var version = typeof(TrayContext).Assembly.GetName().Version?.ToString(3) ?? L.Text("unknown");
         menu.Items.Add(new ToolStripMenuItem(L.Text("companion_version_value", version)) { Enabled = false });
@@ -311,7 +311,7 @@ internal sealed class TrayContext : ApplicationContext
     // Opens the selection overlay over every monitor; a second press while it is open does nothing.
     private void StartPin()
     {
-        if (overlay is { IsDisposed: false } || config.DisplaySettings?.Enabled(11) == false) return;
+        if (overlay is { IsDisposed: false } || config.DisplaySettings?.Enabled(DisplayApps.Pins) == false) return;
         try { overlay = PinOverlay.Open(); }
         catch (Exception error) when (error is System.ComponentModel.Win32Exception or ExternalException or ArgumentException or OutOfMemoryException)
         {

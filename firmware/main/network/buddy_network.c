@@ -3,6 +3,7 @@
 #include "buddy_update.h"
 #include "buddy_network.h"
 #include "buddy_telemetry_parse.h"
+#include "buddy_app.h"
 #include "buddy_auth.h"
 #include "esp_app_desc.h"
 #include "board.h"
@@ -604,20 +605,9 @@ static esp_err_t health_handler(httpd_req_t *request)
     }
     buddy_ui_state_t ui_state = buddy_ui_get_state();
     board_lvgl_unlock();
-    const char *app_name;
-    switch (ui_state.active_app) {
-    case BUDDY_APP_MONITOR: app_name = "pc_monitor"; break;
-    case BUDDY_APP_CLOCK: app_name = "clock"; break;
-    case BUDDY_APP_MUSIC: app_name = "music"; break;
-    case BUDDY_APP_TIMER: app_name = "timer"; break;
-    case BUDDY_APP_CODEX: app_name = "codex"; break;
-    case BUDDY_APP_CLAUDE: app_name = "claude"; break;
-    case BUDDY_APP_HOME: app_name = "home"; break;
-    case BUDDY_APP_WEATHER: app_name = "weather"; break;
-    case BUDDY_APP_SHORTCUTS: app_name = "shortcuts"; break;
-    case BUDDY_APP_AUDIO: app_name = "audio"; break;
-    default: app_name = "unknown"; break;
-    }
+    /* Each app's stable key, as settings and the PC app name it. */
+    const buddy_app_def_t *open_app = buddy_apps_find(ui_state.active_app);
+    const char *app_name = open_app ? open_app->key : "unknown";
     buddy_weather_t weather = buddy_weather_get();
     char fps[24];
     if (isfinite(ui_state.game_fps)) snprintf(fps, sizeof(fps), "%.1f", ui_state.game_fps);

@@ -36,6 +36,10 @@ var sample = new PcStats("pc.stats", 1, 2, "PC", 123, new(50, null, "CPU"), new(
 using var serialized = JsonDocument.Parse(JsonSerializer.Serialize(sample, Protocol.Json));
 Check(serialized.RootElement.GetProperty("gpu").GetProperty("vram_used_mb").ValueKind == JsonValueKind.Null, "unavailable sensor is null and snake_case");
 Check(serialized.RootElement.GetProperty("network").GetProperty("rx_bps").GetDouble() == 20, "network contract correct");
+// App modules add their own sections under their keys (DisplayApp.Telemetry); none may take a key the frame already uses.
+var withSection = sample with { Sections = new() { ["future_app"] = JsonSerializer.SerializeToElement(new { text = "hi", count = 3 }) } };
+using var sectioned = JsonDocument.Parse(JsonSerializer.Serialize(withSection, Protocol.Json));
+Check(sectioned.RootElement.GetProperty("future_app").GetProperty("count").GetInt32() == 3 && !sectioned.RootElement.TryGetProperty("sections", out _), "an app's section sits at the top level under its key");
 Check(serialized.RootElement.GetProperty("uptime_s").TryGetUInt64(out var uptime) && uptime == 100, "uptime is serialized as whole seconds accepted by firmware uint64 parser");
 foreach (var field in new[] { "seq", "timestamp", "uptime_s" })
     Check(serialized.RootElement.GetProperty(field).TryGetUInt64(out _), field + " is an unsigned integral JSON value");
