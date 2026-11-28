@@ -13,6 +13,7 @@
 #include "buddy_weather.h"
 #include "buddy_settings.h"
 #include "buddy_update.h"
+#include "buddy_plugin_host.h"
 #include "esp_app_desc.h"
 #include "esp_err.h"
 #include "esp_log.h"
@@ -139,6 +140,7 @@ void app_main(void)
     }
     setenv("TZ", timezone, 1);
     tzset();
+    buddy_plugins_init();
     board_lvgl_lock(-1);
     buddy_ui_init();
     buddy_ui_set_music_control_callback(buddy_network_music_control);

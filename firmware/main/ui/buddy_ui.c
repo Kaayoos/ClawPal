@@ -56,7 +56,7 @@ static struct {
     char time_text[32], date_text[128];
     buddy_weather_t weather;
     lv_obj_t *chooser, *chooser_title, *app_rows[BUDDY_APPS_MAX], *app_names[BUDDY_APPS_MAX], *app_description[BUDDY_APPS_MAX];
-    bool tiles_made;
+    bool tiles_made, tile_held;
     lv_obj_t *apps_button, *apps_text, *nav_button;
     /* An app's pill in the footer while another app is open (the running Timer). */
     lv_obj_t *chip;
@@ -505,7 +505,7 @@ static void refresh_visibility(void)
     const char *button = active && active->footer_button ? active->footer_button(&on) : NULL;
     kit_visible(ui.details_button, button && !ui.menu_open && !need_setup);
     kit_visible(ui.app_transition, shell_hop(active) && !ui.menu_open && ui.transition_active && !need_setup && !ui.startup);
-    lv_label_set_text(ui.nav_text, ui.active_app == BUDDY_APP_HOME && partner ? BT(partner->name) : BT(BT_HOME));
+    lv_label_set_text(ui.nav_text, ui.active_app == BUDDY_APP_HOME && partner ? buddy_app_title(partner, false) : BT(BT_HOME));
     if (button) lv_label_set_text(ui.details_text, button);
     lv_label_set_text(ui.apps_text, ui.menu_open ? BT(BT_CLOSE) : BT(BT_APPS));
     if (buddy_theme_case()) {
@@ -730,7 +730,35 @@ static void apps_clicked(lv_event_t *event)
 static void app_clicked(lv_event_t *event)
 {
     buddy_app_t app = (buddy_app_t)(uintptr_t)lv_event_get_user_data(event);
+    /* The release that ends a long press is not a tap. */
+    if (ui.tile_held) { ui.tile_held = false; return; }
     buddy_ui_select_app(app);
+}
+
+static void app_held(lv_event_t *event)
+{
+    const buddy_app_def_t *def = made((unsigned)(uintptr_t)lv_event_get_user_data(event));
+    if (!def || !def->held) return;
+    ui.tile_held = true;
+    def->held();
+}
+
+void buddy_ui_refresh_apps(void)
+{
+    if (!ui.tiles_made) return;
+    const bool wide = BOARD_DISPLAY_WIDTH >= 800, tiny = BOARD_DISPLAY_HEIGHT < 400;
+    const chooser_grid_t grid = chooser_grid();
+    const int name_w = tiny ? grid.width : wide ? grid.width - grid.pad - 4 : grid.width - 2 * grid.pad;
+    EACH_APP(def) {
+        if (!def->title || !ui.app_names[def->id]) continue;
+        lv_point_t full;
+        lv_txt_get_size(&full, def->title(false), lv_obj_get_style_text_font(ui.app_names[def->id], 0), 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+        kit_set_label(ui.app_names[def->id], def->title(full.x > name_w));
+        lv_obj_invalidate(ui.app_rows[def->id]);
+    }
+    refresh_app_cards();
+    chooser_layout();
+    refresh_visibility();
 }
 
 /* Every app redraws from the latest state: the connection or the settings changed. */
@@ -799,13 +827,14 @@ static void create_app_surfaces(void)
         lv_obj_set_style_bg_color(tile, kit_color(C_PRESSED), LV_STATE_PRESSED);
         lv_obj_set_style_bg_opa(tile, LV_OPA_COVER, LV_STATE_PRESSED);
         lv_obj_add_event_cb(tile, app_clicked, LV_EVENT_CLICKED, (void *)(uintptr_t)def->id);
+        if (def->held) lv_obj_add_event_cb(tile, app_held, LV_EVENT_LONG_PRESSED, (void *)(uintptr_t)def->id);
         buddy_app_icon_create(tile, (buddy_app_t)i, tiny ? (grid.width - grid.icon) / 2 : grid.pad, grid.pad, grid.icon);
         const int name_w = tiny ? grid.width : wide ? grid.width - grid.pad - 4 : inner;
         const lv_font_t *name_font = wide ? &buddy_language_font_20 : tiny ? &buddy_language_font_14 : &buddy_language_font_16;
         /* A name too long for its tile takes its short form, such as Claude for Claude Code. */
         lv_point_t full;
-        lv_txt_get_size(&full, BT(def->name), name_font, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
-        const char *name = full.x > name_w ? BT(def->short_name) : BT(def->name);
+        lv_txt_get_size(&full, buddy_app_title(def, false), name_font, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+        const char *name = buddy_app_title(def, full.x > name_w);
         ui.app_names[i] = kit_text(tile, name, tiny ? 0 : grid.pad, name_y, name_w, name_font, C_TEXT);
         if (tiny) lv_obj_set_style_text_align(ui.app_names[i], LV_TEXT_ALIGN_CENTER, 0);
         /* One line: a name too long for the tile ends in dots rather than running into its status. */

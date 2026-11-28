@@ -7,9 +7,9 @@
  * which of them wants the screen, and draws the Apps menu and Home from the same list. Nothing
  * outside an app's own files names it, apart from its line in buddy_apps.c.
  *
- * Every hook may be NULL. Built-in apps are listed in buddy_apps.c; a later plugin loader adds
- * entries of this same type to the list, so keep the struct free of anything a loaded app could
- * not provide. docs/ADDING-AN-APP.md walks through a new app from start to finish. */
+ * Every hook may be NULL. Built-in apps are listed in buddy_apps.c; the plugin host adds one
+ * entry of this same type per plugin slot after them, so keep the struct free of anything a
+ * loaded app could not provide. docs/ADDING-AN-APP.md walks through a new app from start to finish. */
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -143,6 +143,12 @@ typedef struct buddy_app_def {
      * after the footer exists; `chip` returns whether the pill shows, given whether it may. */
     lv_obj_t *(*chip_create)(lv_obj_t *screen);
     bool (*chip)(bool allowed);
+
+    /* Loaded apps (plugins, plugins/buddy_plugin_host.c) name themselves at run time: `title`
+     * replaces `name` (or `short_name` when `short_form`) wherever the shell writes the name. */
+    const char *(*title)(bool short_form);
+    /* A long press on the app's Apps tile (a plugin's Info and Remove). */
+    void (*held)(void);
 } buddy_app_def_t;
 
 #define BUDDY_FOOTER_SHORT   1u /* short enough for the 320 x 240 footer */
@@ -156,6 +162,10 @@ const buddy_app_def_t *buddy_apps_find(unsigned id);
 const buddy_app_def_t *buddy_apps_find_key(const char *key);
 /* Whether the app has a layout for this board's screen. */
 bool buddy_apps_fits(const buddy_app_def_t *app);
+/* The app's name as the shell shows it: its `title`, else its name or short name. */
+const char *buddy_app_title(const buddy_app_def_t *app, bool short_form);
+/* A plugin was installed or removed: refresh names, icons and tiles. */
+void buddy_ui_refresh_apps(void);
 
 /* ---- What the shell shares with apps ---- */
 typedef struct {
