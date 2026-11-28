@@ -17,7 +17,7 @@ OBJ = OUT / "obj"
 LVGL = REPO / "vendor" / "components" / "lvgl__lvgl"
 FW = REPO / "firmware" / "main"
 
-INCLUDES = [HERE / "shim", LVGL, LVGL / "src", FW / "include", FW / "ui", FW / "assets",
+INCLUDES = [HERE, HERE / "shim", LVGL, LVGL / "src", FW / "include", FW / "ui", FW / "assets",
             FW / "language", FW / "weather", FW / "settings", FW / "network", REPO / "firmware" / "components" / "board" / "include"]
 # Each app keeps its files in firmware/main/apps/<name>/.
 INCLUDES += sorted(p for p in (FW / "apps").iterdir() if p.is_dir())
@@ -36,11 +36,30 @@ def sources():
     # The Pins scenes check their pictures as POST /pin does.
     files.append(FW / "network" / "buddy_pin_jpeg.c")
     files.append(HERE / "sim_main.c")
+    # One scene file per app in scenes/ (sim_scene.h), found by name: scenes/<key>.c.
+    scenes = sorted((HERE / "scenes").glob("*.c"))
+    files += scenes
+    files.append(scene_table(scenes))
     return files
 
 
+def scene_table(scenes):
+    """Writes the list of app scenes for `clawpal_sim.exe <dir> <look> - app <key>`."""
+    OUT.mkdir(parents=True, exist_ok=True)
+    names = [s.stem for s in scenes]
+    lines = ['#include "sim_scene.h"', '#include <string.h>']
+    lines += [f"int sim_scene_{n}(void);" for n in names]
+    lines += ["int sim_app_scene(const char *key)", "{"]
+    lines += [f'    if (!strcmp(key, "{n}")) return sim_scene_{n}();' for n in names]
+    lines += ["    return 2;", "}", ""]
+    path = OUT / "sim_scenes.c"
+    text = "\n".join(lines)
+    if not path.exists() or path.read_text(encoding="utf-8") != text: path.write_text(text, encoding="utf-8")
+    return path
+
+
 def compile_one(src: pathlib.Path):
-    rel = src.relative_to(REPO) if REPO in src.parents else src.name
+    rel = src.relative_to(REPO) if REPO in src.parents and OUT not in src.parents else src.name
     obj = OBJ / (str(rel).replace(os.sep, "_").replace("/", "_") + ".o")
     deps = [src, *FW.rglob("*.h"), *FW.rglob("*.inc"), * (REPO / "firmware" / "components" / "board" / "include").glob("*.h"), HERE / "shim" / "sim_force.h", HERE / "shim" / "sdkconfig.h"]
     if obj.exists() and obj.stat().st_mtime > max(d.stat().st_mtime for d in deps):

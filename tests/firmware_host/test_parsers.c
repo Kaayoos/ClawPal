@@ -29,6 +29,8 @@ static void check(bool value, const char *name)
 #include "test_lyrics.c"
 #include "test_pins.c"
 #include "test_settings_keys.c"
+/* Each app's own checks from tests/firmware_host/apps/, listed by run.py. */
+#include "app_checks.inc"
 
 /* `look` holds the schema 7 theme fields, or nothing for older payloads. */
 static bool settings_look(const char *city, const char *timezone, int schema, int apps, const char *look, buddy_settings_t *out)
@@ -210,6 +212,7 @@ int main(int argc, char **argv)
     key_settings_checks();
     pins_telemetry_checks();
     pin_jpeg_checks();
+    app_checks();
     telemetry_fuzz(argc > 1 ? (unsigned)strtoul(argv[1], NULL, 10) : 200000);
     printf("%d firmware parser checks passed, %d failed\n", passed, failed);
     return failed ? 1 : 0;

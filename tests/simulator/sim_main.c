@@ -26,6 +26,7 @@
 #include "buddy_pin_jpeg.h"
 #define BUDDY_LANGUAGE_LVGL
 #include "buddy_language.h"
+#include "sim_scene.h"
 
 #define W BOARD_DISPLAY_WIDTH
 #define H BOARD_DISPLAY_HEIGHT
@@ -930,6 +931,20 @@ static int lyrics_scenes(void){
     memset(&stats.music.lyrics,0,sizeof(stats.music.lyrics));send_stats();live(400);if(shows_line(BT(BT_LYRICS)))return 83;save_frame("lyrics-off");
     return 0;
 }
+/* What app scenes in scenes/ may use (sim_scene.h). */
+buddy_stats_t *sim_stats(void){return &stats;}
+void sim_send(void){send_stats();}
+void sim_live(double ms){live(ms);}
+void sim_save(const char *name){save_frame(name);}
+bool sim_shows(const char *text){return find_label(lv_scr_act(),text)!=NULL;}
+void sim_tap(const char *text){tap_label(text);}
+int sim_width(void){return W;}
+bool sim_open(const char *key){
+    const buddy_app_def_t *app=buddy_apps_find_key(key);
+    if(!app||!buddy_ui_select_app((buddy_app_t)app->id))return false;
+    live(1400);return buddy_ui_get_state().active_app==app->id;
+}
+
 int main(int argc,char **argv){
     if(argc<2)return 2;snprintf(out_dir,sizeof(out_dir),"%s",argv[1]);
     for(unsigned i=0;argc>2&&i<BUDDY_THEME_COUNT;++i)if(!strcmp(argv[2],buddy_theme_ids[i]))sim_theme=(uint8_t)i;
@@ -939,6 +954,12 @@ int main(int argc,char **argv){
     if(argc>4&&!strcmp(argv[4],"printer"))return printer_scenes();
     if(argc>4&&!strcmp(argv[4],"pins"))return pins_scenes();
     if(argc>4&&!strcmp(argv[4],"monitor"))return monitor_scenes();
+    // An app's own scenes: scenes/<key>.c.
+    if(argc>5&&!strcmp(argv[4],"app")){
+        // Nobody waiting, so no alert covers the app.
+        stats.codex.running=stats.claude.running=false;snprintf(stats.claude.activity.items[1].state,16,"completed");send_stats();live(1000);
+        if(buddy_ui_get_state().needs_you)return 79;
+        return sim_app_scene(argv[5]);}
     music_playing("Golden Hour Drive","Neon Harbor","Coastline Sessions",71,204);send_stats();
     // A task waiting for an answer covers every app; Show on PC asks the companion to bring it forward.
     live(400);if(!buddy_ui_get_state().needs_you||!find_label(lv_scr_act(),BT(BT_CLAUDE_CODE_NEEDS_YOU)))return 40;
