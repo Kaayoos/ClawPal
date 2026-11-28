@@ -1,6 +1,7 @@
 #include "buddy_theme.h"
 #include "buddy_app_icons.h"
 #include "buddy_home_logos.h"
+#include "buddy_app.h"
 
 /* Media icons wear Spotify's logo only while Spotify is the player; any other player gets the line icon. */
 static lv_obj_t *media_icons[4];
@@ -73,4 +74,20 @@ void buddy_app_icons_set_spotify(bool spotify)
         if(spotify)lv_obj_clear_flag(image,LV_OBJ_FLAG_HIDDEN);else lv_obj_add_flag(image,LV_OBJ_FLAG_HIDDEN);
         lv_obj_invalidate(media_icons[i]);
     }
+}
+
+/* The same arithmetic as the icon macros above, for apps that draw their own icon. */
+void buddy_icon_line(buddy_icon_pen_t *pen, int x1, int y1, int x2, int y2)
+{
+    lv_point_t p = {pen->area.x1 + x1 * pen->size / 100, pen->area.y1 + y1 * pen->size / 100};
+    lv_point_t q = {pen->area.x1 + x2 * pen->size / 100, pen->area.y1 + y2 * pen->size / 100};
+    lv_draw_line(pen->ctx, &pen->line, &p, &q);
+}
+
+void buddy_icon_box(buddy_icon_pen_t *pen, int x, int y, int w, int h, int radius)
+{
+    lv_area_t b = {pen->area.x1 + x * pen->size / 100, pen->area.y1 + y * pen->size / 100,
+                   pen->area.x1 + (x + w) * pen->size / 100, pen->area.y1 + (y + h) * pen->size / 100};
+    pen->rect.radius = radius;
+    lv_draw_rect(pen->ctx, &pen->rect, &b);
 }

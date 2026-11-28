@@ -19,6 +19,8 @@ FW = REPO / "firmware" / "main"
 
 INCLUDES = [HERE / "shim", LVGL, LVGL / "src", FW / "include", FW / "ui", FW / "assets",
             FW / "language", FW / "weather", FW / "settings", FW / "network", REPO / "firmware" / "components" / "board" / "include"]
+# Each app keeps its files in firmware/main/apps/<name>/.
+INCLUDES += sorted(p for p in (FW / "apps").iterdir() if p.is_dir())
 FLAGS = ["-O2", "-std=gnu17", "-target", "x86_64-windows-gnu", "-w",
          f"-DCLAWPAL_PROFILE={PROFILE}", '-DLV_CONF_KCONFIG_EXTERNAL_INCLUDE="sdkconfig.h"', "-DLV_CONF_INCLUDE_SIMPLE",
          "-include", str(HERE / "shim" / "sim_force.h")] + [f"-I{p}" for p in INCLUDES]
@@ -27,6 +29,7 @@ FLAGS = ["-O2", "-std=gnu17", "-target", "x86_64-windows-gnu", "-w",
 def sources():
     files = sorted((LVGL / "src").rglob("*.c"))
     files += sorted((FW / "ui").glob("*.c"))
+    files += sorted((FW / "apps").glob("*/*.c"))
     files += sorted((FW / "assets").glob("*.c"))
     files += sorted((FW / "language").glob("*.c"))
     # The Pins scenes check their pictures as POST /pin does.
