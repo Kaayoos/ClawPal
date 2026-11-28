@@ -15,7 +15,7 @@ idf_component_register(
          "assets/buddy_numeral_font_96.c" "assets/buddy_numeral_font_48.c" "assets/buddy_numeral_font_32.c" "assets/buddy_numeral_font_24.c" "assets/buddy_numeral_font_128.c"
          "assets/buddy_display_font_20.c" "assets/buddy_display_font_24.c" "assets/buddy_display_font_32.c" "assets/buddy_display_font_48.c" "assets/buddy_display_font_96.c" "assets/buddy_display_font_128.c"
          "weather/buddy_weather.c" "weather/buddy_weather_parse.c"
-         "plugins/buddy_plugin_pkg.c" "plugins/buddy_plugin_sig.c" "plugins/buddy_plugin_host.c" "plugins/buddy_plugin_esp.c"
+         "plugins/buddy_plugin_pkg.c" "plugins/buddy_plugin_manifest.c" "plugins/buddy_plugin_sig.c" "plugins/buddy_plugin_host.c" "plugins/buddy_plugin_esp.c"
          "ui/buddy_theme.c" "ui/buddy_theme_data.c" "ui/buddy_app_icons.c" "ui/buddy_shortcut_data.c" "assets/buddy_home_logos.c" "ui/buddy_alert_scene.c"
          "../tests/display_power_policy.c" "../tests/weather_animation_policy.c" "../tests/weather_units.cpp"
     INCLUDE_DIRS "language" "include" "ui" "network" "assets" "weather" "settings" "update" "plugins" "../../plugins/sdk/include" "../../plugins/sdk" ${BUDDY_APP_INCLUDES}

@@ -300,7 +300,10 @@ static void prompt_show(prompt_kind_t kind, unsigned slot)
     lv_obj_set_style_text_color(p->eyebrow, kit_color(ink), 0);
     lv_label_set_text(p->title, title);
     lv_label_set_text(p->body, body);
-    if (kind != PROMPT_REMOVE) {
+    /* The smallest screen has room for the rows or the body: only Info keeps its rows there, so
+     * the trust prompt keeps its warning and a notice its whole title. */
+    const bool rows = kind != PROMPT_REMOVE && (kind == PROMPT_INFO || BOARD_DISPLAY_HEIGHT >= 300);
+    if (rows) {
         kit_prompt_row(p, BT(BT_PLUGIN_VERSION_LABEL), m->version);
         if (m->author[0]) kit_prompt_row(p, BT(BT_PLUGIN_AUTHOR_LABEL), m->author);
         char hash[9];
@@ -365,9 +368,13 @@ static void start(unsigned slot)
 }
 
 /* ---- The slots' hooks ---- */
+static void arm_notice(void);
+
 static lv_obj_t *slot_create(unsigned slot, lv_obj_t *screen)
 {
+    bool first = !host.screen;
     host.screen = screen;
+    if (first) arm_notice();
     slot_t *s = &host.slots[slot];
     s->page = kit_box(screen, 0, 0, BOARD_DISPLAY_WIDTH, BOARD_DISPLAY_HEIGHT - 44);
     lv_obj_add_flag(s->page, LV_OBJ_FLAG_HIDDEN);
@@ -398,11 +405,19 @@ static void slot_show(unsigned slot, bool shown)
 }
 
 static void slot_theme(unsigned slot) { if (host.slots[slot].created) CALL(slot, theme); }
-static void slot_second(unsigned slot)
+static void slot_second(unsigned slot) { if (host.slots[slot].created) CALL(slot, second); }
+
+/* A plugin turned off at start says so once the start screen is gone. */
+static void notice_tick(lv_timer_t *timer)
 {
-    /* A plugin turned off at start says so once the start screen is gone. */
-    if (slot == 0 && host.crashed_slot >= 0 && !buddy_ui_env()->startup) buddy_plugins_started();
-    if (host.slots[slot].created) CALL(slot, second);
+    if (buddy_ui_env()->startup) return;
+    lv_timer_del(timer);
+    buddy_plugins_started();
+}
+
+static void arm_notice(void)
+{
+    if (host.crashed_slot >= 0 && host.screen) lv_timer_create(notice_tick, 500, NULL);
 }
 static void slot_update(unsigned slot) { if (host.slots[slot].created) CALL(slot, update); }
 
@@ -511,6 +526,7 @@ void buddy_plugins_init(void)
         bp_set_off((unsigned)crashed, true);
         host.crashed_slot = crashed;
         ESP_LOGE(TAG, "%s was running when ClawPal crashed; it is turned off", s->manifest->id);
+        arm_notice();
     }
 }
 
