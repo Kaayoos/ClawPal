@@ -34,6 +34,7 @@
 #include "buddy_weather_icon.h"
 #include "buddy_ui_kit.h"
 #include "buddy_app.h"
+#include "buddy_timer_app.h"
 
 /* Broadcast meter bridge: real channels, shared time, restrained state ink. */
 #define C_BG       BUDDY_COLOR_BG
@@ -113,9 +114,7 @@ static struct {
     lv_obj_t *music_progress, *music_elapsed, *music_duration, *music_feedback;
     lv_obj_t *music_buttons[MUSIC_BUTTON_COUNT], *music_button_labels[MUSIC_BUTTON_COUNT];
     lv_obj_t *music_toggle_dots[2], *music_repeat_one, *music_volume, *music_volume_label;
-    lv_obj_t *timer_page, *timer_heading, *timer_mascot, *timer_status, *timer_time, *timer_ring, *timer_end;
-    lv_obj_t *timer_buttons[2], *timer_button_labels[2], *timer_adjust[6], *timer_units[3], *timer_captions[3];
-    lv_obj_t *timer_presets[4], *timer_preset_labels[4];
+    lv_obj_t *timer_page;
     agent_view_t codex, claude;
     lv_obj_t *apps_button, *apps_text, *nav_button;
     lv_obj_t *chooser_title, *app_rows[BUDDY_APP_COUNT], *app_names[BUDDY_APP_COUNT], *app_description[BUDDY_APP_COUNT];
@@ -125,7 +124,8 @@ static struct {
     lv_coord_t music_status_x, music_heading_w;
     bool music_lyrics_offered, music_focus, music_lyrics_auto_opened;
     uint32_t music_lyrics_song; /* the song whose lyrics auto-open last decided for, or a tap did */
-    lv_obj_t *timer_link, *timer_link_title, *timer_link_progress;
+    /* An app's pill in the footer while another app is open (the running Timer). */
+    lv_obj_t *chip;
     lv_obj_t *app_transition, *transition_image;
     lv_obj_t *host, *clock, *date, *status, *dot;
     lv_obj_t *footer, *nav_text, *details_button, *details_text;
@@ -195,11 +195,7 @@ static struct {
     /* The PC reported it is locked or going to sleep. */
     bool pc_away;
     uint32_t away_tick;
-    uint32_t timer_remaining_ms, timer_tick, timer_duration_s, timer_last_seconds;
-    uint32_t timer_celebration_tick;
-    bool timer_running, timer_started, timer_completed, timer_celebrating, timer_notify;
-    bool timer_primary_pause;
-    bool music_link_shown, timer_link_shown;
+    bool music_link_shown;
     bool celebrating;
     channel_t cpu, gpu;
     buddy_stats_t stats;
@@ -220,10 +216,8 @@ static void music_lyrics_style(void);
 static void music_focus_layout(bool focus);
 static lv_obj_t *usage_gauge(lv_obj_t *parent);
 static void set_music_feedback(const char *message, bool error);
-static void refresh_timer(void);
 static void refresh_codex(void);
 static void refresh_claude(void);
-static void advance_timer(void);
 static bool music_connected(void);
 static void refresh_activity(void);
 static void refresh_app_cards(void);
@@ -265,7 +259,8 @@ static void dismiss_startup(void)
 }
 
 static buddy_settings_t view_settings = {.enabled_apps = 1023, .weather_enabled = true, .dim_behavior = 1, .dim_after_seconds = 60, .dim_brightness = 40, .night_enabled = true, .night_start = 1, .night_end = 10, .offline_app = 1};
-extern const buddy_app_def_t buddy_clock_app;
+extern const buddy_app_def_t buddy_clock_app, buddy_timer_app;
+void buddy_ui_refresh_status(void);
 static bool music_connected(void);
 
 const buddy_app_env_t *buddy_ui_env(void)
@@ -546,10 +541,7 @@ static void refresh_app_cards(void)
     const buddy_music_t *music = &ui.stats.music;
     kit_set_label(ui.app_description[BUDDY_APP_MUSIC], music_connected() && music->available ?
         (music->title[0] ? music->title : BT(BT_PLAYING)) : music_connected() && music->running ? BT(BT_NOT_PLAYING) : BT(BT_WAITING_FOR_SPOTIFY));
-    kit_countdown_text(time, sizeof(time), (ui.timer_remaining_ms + 999U) / 1000U);
-    snprintf(value, sizeof(value), "%s\n%s", time, ui.timer_running ? BT(BT_RUNNING) :
-        ui.timer_completed ? BT(BT_TIME_S_UP) : ui.timer_started ? BT(BT_PAUSED) : BT(BT_READY));
-    kit_set_label(ui.app_description[BUDDY_APP_TIMER], value);
+    kit_set_label(ui.app_description[BUDDY_APP_TIMER], buddy_timer_app.status(value, sizeof(value), false));
     const struct { buddy_app_t app; const buddy_codex_t *agent; bool windows, working; const char *status; } agents[] = {
         { BUDDY_APP_CODEX, &ui.stats.codex, codex_has_windows(), codex_tasks_available() && !codex_tasks_stale(), codex_status_text() },
         { BUDDY_APP_CLAUDE, &ui.stats.claude, claude_has_windows(), claude_tasks_available() && !claude_tasks_stale(), claude_status_text() },
@@ -647,11 +639,7 @@ static buddy_mascot_state_t mascot_state(void)
     if (ui.active_app == BUDDY_APP_HOME) return BUDDY_MASCOT_IDLE;
     /* The crab naps with the PC; the timer keeps its own animation. */
     if (ui.pc_away && ui.active_app != BUDDY_APP_TIMER) return BUDDY_MASCOT_SLEEPING;
-    if (ui.active_app == BUDDY_APP_TIMER) {
-        if (ui.timer_celebrating && lv_tick_elaps(ui.timer_celebration_tick) < 2400)
-            return BUDDY_MASCOT_HAPPY;
-        return ui.timer_running ? BUDDY_MASCOT_TYPING : BUDDY_MASCOT_IDLE;
-    }
+    if (ui.active_app == BUDDY_APP_TIMER) return buddy_timer_app.mascot();
     if (ui.active_app == BUDDY_APP_MUSIC)
         return ui.music_feedback_error ? BUDDY_MASCOT_ERROR : BUDDY_MASCOT_MUSIC;
     if (ui.active_app == BUDDY_APP_CODEX) {
@@ -695,7 +683,7 @@ static void update_large_frame(const lv_img_dsc_t *source)
     lv_img_cache_invalidate_src(&ui.startup_frame);
     lv_obj_t *target_image = ui.startup_mascot ? ui.startup_mascot : overlay_mascot() ? overlay_mascot() :
         ui.active_app == BUDDY_APP_CLOCK ? buddy_clock_app.crab() :
-        ui.active_app == BUDDY_APP_TIMER ? ui.timer_mascot :
+        ui.active_app == BUDDY_APP_TIMER ? buddy_timer_app.crab() :
         ui.active_app == BUDDY_APP_CODEX ? ui.codex.mascot :
         ui.active_app == BUDDY_APP_CLAUDE ? ui.claude.mascot :
         ui.active_app == BUDDY_APP_MUSIC ? ui.music_buddy : ui.transition_image;
@@ -709,10 +697,8 @@ static void feed_mascot(void);
 static void mascot_tick(lv_timer_t *timer)
 {
     (void)timer;
-    advance_timer();
+    buddy_timer_app.tick();
     buddy_shortcuts_page_tick();
-    if (ui.timer_celebrating && lv_tick_elaps(ui.timer_celebration_tick) >= 2400U)
-        ui.timer_celebrating = false;
     if (ui.music_command_pending && lv_tick_elaps(ui.music_command_tick) >= MUSIC_COMMAND_TIMEOUT_MS) {
         ui.music_command_pending = false;
         ui.music_deferred = 0;
@@ -856,7 +842,7 @@ static void refresh_visibility(void)
     kit_visible(ui.pins_page, ui.active_app == BUDDY_APP_PINS && !ui.menu_open);
     buddy_clock_app.show(ui.active_app == BUDDY_APP_CLOCK && !ui.menu_open);
     kit_visible(ui.music_page, ui.active_app == BUDDY_APP_MUSIC && !ui.menu_open);
-    kit_visible(ui.timer_page, ui.active_app == BUDDY_APP_TIMER && !ui.menu_open);
+    buddy_timer_app.show(ui.active_app == BUDDY_APP_TIMER && !ui.menu_open);
     kit_visible(ui.codex.page, ui.active_app == BUDDY_APP_CODEX && !ui.menu_open);
     if (ui.active_app != BUDDY_APP_CODEX || ui.menu_open) {
         buddy_ui_motion_cancel(ui.codex.usage_body);
@@ -931,30 +917,11 @@ static void refresh_footer(void)
 {
     if (!ui.footer) return;
     char buf[128];
-    bool shortcut = !ui.menu_open && !ui.startup && ui.active_app != BUDDY_APP_TIMER &&
-        ui.connection != BUDDY_PROVISIONING && (ui.timer_started || ui.timer_completed);
-    if (shortcut != ui.timer_link_shown) {
-        ui.timer_link_shown = shortcut;
-        kit_visible(ui.timer_link, shortcut);
-        if (shortcut) buddy_ui_motion_enter(ui.timer_link, 4, 160, 0);
-        else buddy_ui_motion_cancel(ui.timer_link);
-    }
+    bool shortcut = ui.chip && buddy_timer_app.chip(!ui.menu_open && !ui.startup && ui.active_app != BUDDY_APP_TIMER &&
+        ui.connection != BUDDY_PROVISIONING);
     bool monitor = ui.active_app == BUDDY_APP_MONITOR && !ui.menu_open;
     lv_obj_set_x(ui.footer, monitor ? 274 : 142);
     lv_obj_set_width(ui.footer, monitor ? (shortcut ? 132 : 344) : (shortcut ? 262 : 481));
-    if (shortcut) {
-        char time[24];
-        kit_countdown_text(time, sizeof(time), (ui.timer_remaining_ms + 999U) / 1000U);
-        if (ui.timer_completed) snprintf(buf, sizeof(buf), BT(BT_TIMER_FINISHED));
-        else snprintf(buf, sizeof(buf), "%s %s", ui.timer_running ? BT(BT_TIMER) : BT(BT_PAUSED), time);
-        kit_set_label(ui.timer_link_title, buf);
-        lv_obj_set_style_text_color(ui.timer_link_title, kit_color(ui.timer_completed ? C_WARNING :
-            ui.timer_running ? C_ACCENT : C_MUTED), 0);
-        uint32_t duration = ui.timer_duration_s * 1000U;
-        uint32_t remaining = ui.timer_remaining_ms < duration ? ui.timer_remaining_ms : duration;
-        lv_bar_set_value(ui.timer_link_progress, duration ?
-            (int)((uint64_t)(duration - remaining) * 1000U / duration) : 0, LV_ANIM_OFF);
-    }
     /* The footer's middle stays quiet. It speaks only when something needs saying: the
      * weather's source, limits waiting for an update, a PC reconnecting, or why the Clock
      * opened by itself. Home names the version only when asked to in the PC app. */
@@ -984,7 +951,7 @@ static void refresh_footer(void)
         /* The smallest footer has room only for the short hints: the menu's and Home's version. */
         bool hint=BOARD_DISPLAY_HEIGHT>=400||ui.menu_open||ui.active_app==BUDDY_APP_HOME||
             (ui.active_app==BUDDY_APP_MUSIC&&buddy_lyrics_view_is_open());
-        kit_visible(ui.footer,!monitor&&!shortcut&&hint);kit_visible(ui.timer_link,shortcut&&!monitor);
+        kit_visible(ui.footer,!monitor&&!shortcut&&hint);kit_visible(ui.chip,shortcut&&!monitor);
     }
     /* On the case's rail the footer speaks in the case's own dark ink. */
     lv_obj_set_style_text_color(ui.footer, kit_color(buddy_theme_case() ? BUDDY_COLOR_FRAME_INK :
@@ -1061,7 +1028,6 @@ static void activate_app(buddy_app_t app, bool automatic)
     ui.codex_automatic = app == BUDDY_APP_CODEX && automatic;
     ui.claude_automatic = app == BUDDY_APP_CLAUDE && automatic;
     ui.printer_automatic = app == BUDDY_APP_PRINTER && automatic;
-    if (app == BUDDY_APP_TIMER) ui.timer_notify = false;
     ui.details_visible = false;
     if (changed) begin_app_transition();
     refresh_footer();
@@ -1125,7 +1091,7 @@ static void maybe_auto_app(void)
             return;
         }
     }
-    if (ui.timer_running) return;
+    if (buddy_timer_app.holds_screen()) return;
     if (ui.offline_automatic && ui.have_stats &&
         fresh_pc) {
         ui.music_launch_pending = false;
@@ -2219,7 +2185,6 @@ static void create_codex_page(void) { create_agent_page(&ui.codex, &ui.stats.cod
 static void create_claude_page(void) { create_agent_page(&ui.claude, &ui.stats.claude, &claude_copy); }
 
 /* Quick durations, including a Pomodoro-length focus block. */
-static const uint32_t timer_preset_minutes[4] = { 1U, 5U, 15U, 25U };
 
 /* Round, label-less transport control; the symbol comes from the built-in icon fallback. */
 static lv_obj_t *icon_button(lv_obj_t *parent, const char *symbol, unsigned control)
@@ -2433,7 +2398,7 @@ static void create_app_surfaces(void)
     ui.printer_page = buddy_printer_page_create(ui.screen);
     ui.pins_page = buddy_pins_page_create(ui.screen);
     create_music_page();
-    create_timer_page();
+    ui.timer_page = buddy_timer_app.create(ui.screen);
     create_codex_page();
     create_claude_page();
 
@@ -2491,12 +2456,12 @@ static void create_app_surfaces(void)
  * Objects stay in their creation order, which the compact layout relies on. */
 static void theme_layout(void)
 {
-    lv_obj_t *numbers[] = { ui.timer_time, ui.cpu.usage, ui.gpu.usage,
+    lv_obj_t *numbers[] = { ui.cpu.usage, ui.gpu.usage,
         ui.codex.remaining[0], ui.codex.remaining[1], ui.claude.remaining[0], ui.claude.remaining[1] };
     for (unsigned i = 0; i < sizeof(numbers) / sizeof(numbers[0]); ++i) buddy_theme_numerals(numbers[i]);
     if (buddy_theme_has_mascot()) return;
     const bool compact = BOARD_DISPLAY_WIDTH < 800, tiny = BOARD_DISPLAY_HEIGHT < 400;
-    lv_obj_t *crabs[] = { ui.mascot, ui.timer_mascot, ui.codex.mascot, ui.claude.mascot, ui.transition_image };
+    lv_obj_t *crabs[] = { ui.mascot, ui.codex.mascot, ui.claude.mascot, ui.transition_image };
     for (unsigned i = 0; i < sizeof(crabs) / sizeof(crabs[0]); ++i) kit_visible(crabs[i], false);
     lv_obj_set_x(ui.monitor_title, compact ? 12 : 28);
     lv_obj_set_x(ui.host, compact ? 12 : 29);
@@ -2528,10 +2493,6 @@ static void cased_footer(void)
     lv_obj_set_style_text_color(ui.nav_text, kit_color(BUDDY_COLOR_FRAME_INK), 0);
     rail_button(ui.apps_button, ui.apps_text, false);
     rail_button(ui.details_button, ui.details_text, false);
-    lv_obj_set_style_bg_color(ui.timer_link, kit_color(BUDDY_COLOR_FRAME_INK), 0);
-    lv_obj_set_style_bg_color(ui.timer_link, kit_color(C_PRESSED), LV_STATE_PRESSED);
-    lv_obj_set_height(ui.timer_link, 28);
-    lv_obj_set_y(ui.timer_link, BOARD_DISPLAY_HEIGHT - 44 + (44 - buddy_theme_frame() - 28) / 2);
     /* The square screen's now-playing chip sits in the header's corner; keep it inside the frame. */
     if (BOARD_DISPLAY_WIDTH < 800 && BOARD_DISPLAY_HEIGHT >= 400)
         lv_obj_set_pos(ui.music_link, BOARD_DISPLAY_WIDTH - 150 - buddy_theme_frame(), buddy_theme_frame());
@@ -2540,8 +2501,8 @@ static void cased_footer(void)
 /* Heavy-type looks set page names and big readings below display size in the heavy weight too. */
 static void theme_headings(void)
 {
-    lv_obj_t *headings[] = { ui.monitor_title, ui.clock, ui.memory, ui.vram, ui.music_heading, ui.timer_heading,
-        ui.timer_units[0], ui.timer_units[1], ui.timer_units[2], ui.codex.heading, ui.claude.heading };
+    lv_obj_t *headings[] = { ui.monitor_title, ui.clock, ui.memory, ui.vram, ui.music_heading,
+        ui.codex.heading, ui.claude.heading };
     for (unsigned i = 0; i < sizeof(headings) / sizeof(headings[0]); ++i) buddy_theme_heading(headings[i]);
 }
 
@@ -2554,9 +2515,6 @@ void buddy_ui_init(void)
     ui.active_app = BUDDY_APP_HOME;
     snprintf(ui.time_text, sizeof(ui.time_text), "--:--");
     ui.last_stats_tick = lv_tick_get();
-    ui.timer_duration_s = 5U * 60U;
-    ui.timer_remaining_ms = timer_duration_ms();
-    ui.timer_tick = lv_tick_get();
     ui.screen = lv_obj_create(NULL);
     lv_obj_remove_style_all(ui.screen);
     lv_obj_set_size(ui.screen, BOARD_DISPLAY_WIDTH, BOARD_DISPLAY_HEIGHT);
@@ -2678,18 +2636,7 @@ void buddy_ui_init(void)
     lv_obj_set_height(ui.footer, 22);
     lv_obj_add_flag(ui.footer, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(ui.footer, open_about, LV_EVENT_LONG_PRESSED, NULL);
-    /* A slim pill inside the footer band, below its rule and clear of the screen edge. */
-    ui.timer_link = kit_box(ui.screen, 420, 446, 208, 30);
-    lv_obj_add_flag(ui.timer_link, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_HIDDEN);
-    lv_obj_set_style_bg_color(ui.timer_link, kit_color(C_PRESSED), 0);
-    lv_obj_set_style_bg_opa(ui.timer_link, LV_OPA_COVER, 0);
-    lv_obj_set_style_bg_color(ui.timer_link, kit_color(C_RULE), LV_STATE_PRESSED);
-    lv_obj_set_style_radius(ui.timer_link, buddy_theme_round(8), 0);
-    lv_obj_add_event_cb(ui.timer_link, activity_clicked, LV_EVENT_CLICKED, (void *)(uintptr_t)BUDDY_APP_TIMER);
-    ui.timer_link_title = kit_text(ui.timer_link, BT(BT_TIMER), 12, 4, 184, &buddy_language_font_14, C_ACCENT);
-    lv_obj_set_height(ui.timer_link_title, 18);
-    ui.timer_link_progress = kit_progress_bar(ui.timer_link, 12, 23, 184);
-    lv_obj_set_height(ui.timer_link_progress, 2);
+    ui.chip = buddy_timer_app.chip_create(ui.screen);
     ui.apps_button = kit_box(ui.screen, 16, 436, 108, 44);
     lv_obj_add_flag(ui.apps_button, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_set_style_bg_color(ui.apps_button, kit_color(C_PRESSED), LV_STATE_PRESSED);
@@ -2720,8 +2667,10 @@ void buddy_ui_init(void)
     lv_obj_set_style_text_align(ui.nav_text, LV_TEXT_ALIGN_RIGHT, 0);
     compact_layout();
     buddy_clock_app.layout();
+    buddy_timer_app.layout();
     theme_layout();
     buddy_clock_app.theme();
+    buddy_timer_app.theme();
     cased_footer();
     theme_headings();
     select_channel(false);
@@ -2846,14 +2795,14 @@ void buddy_ui_update_stats(const buddy_stats_t *stats)
         ui.happy_started = lv_tick_get();
     }
     if (stats->codex.running && !ui.codex_seen_running) {
-        ui.codex_launch_pending = stats->auto_open_codex && !ui.timer_running &&
+        ui.codex_launch_pending = stats->auto_open_codex && !buddy_timer_app.holds_screen() &&
             (ui.active_app == BUDDY_APP_HOME || ui.active_app == BUDDY_APP_MONITOR || ui.active_app == BUDDY_APP_MUSIC ||
              (ui.offline_automatic));
     }
     if (!stats->codex.running || !stats->auto_open_codex) ui.codex_launch_pending = false;
     ui.codex_seen_running = stats->codex.running;
     if (stats->claude.running && !ui.claude_seen_running) {
-        ui.claude_launch_pending = stats->auto_open_claude && !ui.timer_running &&
+        ui.claude_launch_pending = stats->auto_open_claude && !buddy_timer_app.holds_screen() &&
             (ui.active_app == BUDDY_APP_HOME || ui.active_app == BUDDY_APP_MONITOR || ui.active_app == BUDDY_APP_MUSIC ||
              (ui.offline_automatic));
     }
@@ -2862,7 +2811,7 @@ void buddy_ui_update_stats(const buddy_stats_t *stats)
     bool printing = false;
     for (unsigned i = 0; stats->printers.present && i < stats->printers.count; ++i) printing |= buddy_print_active(stats->printers.items[i].state);
     if (printing && !ui.printer_seen_active) {
-        ui.printer_launch_pending = stats->auto_open_printer && !ui.timer_running &&
+        ui.printer_launch_pending = stats->auto_open_printer && !buddy_timer_app.holds_screen() &&
             (ui.active_app == BUDDY_APP_HOME || ui.active_app == BUDDY_APP_MONITOR || ui.active_app == BUDDY_APP_MUSIC ||
              (ui.offline_automatic));
     }
@@ -2870,7 +2819,7 @@ void buddy_ui_update_stats(const buddy_stats_t *stats)
     ui.printer_seen_active = printing;
     /* Consume each launch edge once; manual Clock and active timer keep priority. */
     if (stats->music.running && !ui.music_seen_running) {
-        ui.music_launch_pending = stats->auto_open_music && !ui.timer_running &&
+        ui.music_launch_pending = stats->auto_open_music && !buddy_timer_app.holds_screen() &&
             (ui.active_app == BUDDY_APP_HOME || ui.active_app == BUDDY_APP_MONITOR ||
              (ui.offline_automatic));
     }
@@ -2988,7 +2937,7 @@ void buddy_ui_apply_settings(const buddy_settings_t *settings)
     buddy_language_set(settings->language);
     if (!ui.screen) return;
     if (changed_offline && ui.offline_automatic) activate_app((buddy_app_t)settings->offline_app, true);
-    if (!app_enabled(BUDDY_APP_TIMER)) { ui.timer_running = false; ui.timer_notify = false; ui.timer_started = false; ui.timer_completed = false; }
+    buddy_timer_app.settings(settings, app_enabled(BUDDY_APP_TIMER));
     buddy_home_apply_settings(settings);
     buddy_clock_app.settings(settings, app_enabled(BUDDY_APP_CLOCK));
     if (!app_enabled(ui.active_app)) activate_app(BUDDY_APP_HOME, false);
@@ -3162,7 +3111,7 @@ static void refresh_pins(const buddy_stats_t *stats)
     }
     bool first = !ui.pins_seen;
     ui.pins_seen = true;
-    if (first || !fresh || !stats->auto_open_pins || !app_enabled(BUDDY_APP_PINS) || ui.timer_running || ui.menu_open ||
+    if (first || !fresh || !stats->auto_open_pins || !app_enabled(BUDDY_APP_PINS) || buddy_timer_app.holds_screen() || ui.menu_open ||
         ui.connection != BUDDY_PC_CONNECTED) return;
     buddy_pins_page_show(fresh);
     if (ui.active_app != BUDDY_APP_PINS) activate_app(BUDDY_APP_PINS, false);
@@ -3407,7 +3356,11 @@ void buddy_ui_set_music_control_callback(buddy_music_control_callback_t callback
 
 buddy_ui_state_t buddy_ui_get_state(void)
 {
+    uint32_t timer_remaining_s, timer_duration_s; bool timer_running, timer_completed;
+    buddy_timer_app_state(&timer_remaining_s, &timer_running, &timer_duration_s, &timer_completed);
     return (buddy_ui_state_t) {
+        .timer_remaining_s = timer_remaining_s, .timer_running = timer_running,
+        .timer_duration_s = timer_duration_s, .timer_completed = timer_completed,
         .active_app = (uint32_t)ui.active_app,
         .clock_automatic = ui.clock_automatic,
         .offline_automatic = ui.offline_automatic,
@@ -3439,10 +3392,6 @@ buddy_ui_state_t buddy_ui_get_state(void)
         .claude_working_count = claude_tasks_available() ? ui.stats.claude.activity.working_count : 0,
         .codex_task_count = codex_tasks_available() ? ui.stats.codex.activity.total_count : 0,
         .claude_task_count = claude_tasks_available() ? ui.stats.claude.activity.total_count : 0,
-        .timer_remaining_s = (ui.timer_remaining_ms + 999U) / 1000U,
-        .timer_running = ui.timer_running,
-        .timer_duration_s = ui.timer_duration_s,
-        .timer_completed = ui.timer_completed,
         .game_active = music_connected() && ui.stats.game.active,
         .pc_away = ui.pc_away,
         .needs_you = ui.alert_key[0] != 0,
@@ -3452,3 +3401,6 @@ buddy_ui_state_t buddy_ui_get_state(void)
         .game_fps = music_connected() && ui.stats.game.active ? ui.stats.game.fps : NAN,
     };
 }
+
+void buddy_ui_refresh_status(void) { refresh_app_cards(); }
+void buddy_ui_refresh_footer(void) { refresh_footer(); }

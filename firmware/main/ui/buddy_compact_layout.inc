@@ -108,7 +108,7 @@ static void tiny_music(void){
 }
 static void compact_layout(void){
     int w=BOARD_DISPLAY_WIDTH,h=BOARD_DISPLAY_HEIGHT,body=h-44;bool tiny=h<400;
-    lv_obj_t *pages[]={ui.music_page,ui.timer_page,ui.codex.page,ui.claude.page,ui.chooser,ui.empty,ui.details};
+    lv_obj_t *pages[]={ui.music_page,ui.codex.page,ui.claude.page,ui.chooser,ui.empty,ui.details};
     for(unsigned i=0;i<sizeof(pages)/sizeof(pages[0]);++i){kit_place(pages[i],0,0,w,body);kit_scrollable(pages[i]);kit_fit_labels(pages[i],w);}
     kit_place(ui.monitor_header,0,0,w,52);lv_obj_set_pos(ui.mascot,4,0);
     kit_small_text(ui.monitor_title,60,7,w-72,26,&buddy_language_font_20);kit_visible(ui.host,false);kit_visible(ui.date,false);kit_visible(ui.dot,false);
@@ -146,23 +146,12 @@ static void compact_layout(void){
         // Lyrics fill the page above the transport.
         music_lyrics_layout(w-100,8,88,32,&buddy_language_font_14);buddy_lyrics_view_place(12,48,w-24,272,&buddy_language_font_24,true);
     }
-    kit_fit_labels(ui.timer_page,w);
-    if(tiny)tiny_timer();
-    else{
-        // Timer: ring beside the steppers.
-        kit_small_text(ui.timer_heading,12,10,w-150,28,&buddy_language_font_20);kit_small_text(ui.timer_status,w-142,12,130,26,&buddy_language_font_14);
-        timer_ring_layout(12,52,190,&buddy_language_font_32,false);timer_stepper_rows(216,56,w-228,48,58);
-        timer_presets_layout(12,262,w-24,44);timer_buttons_layout(12,320,w-24,52);
-    }
     compact_agent(&ui.codex);compact_agent(&ui.claude);
     // The app chooser's grid places itself; the smallest screen fits it without a heading.
     kit_small_text(ui.chooser_title,12,10,w-24,34,&buddy_language_font_24);if(tiny)kit_visible(ui.chooser_title,false);
     kit_place(ui.app_transition,(w-128)/2,body-104,128,104);
     kit_place(ui.apps_button,0,body,100,44);kit_place(ui.details_button,100,body,w-204,44);kit_small_text(ui.details_text,0,13,w-204,24,&buddy_language_font_14);
     kit_place(ui.nav_button,w-100,body,100,44);kit_small_text(ui.nav_text,0,13,88,24,&buddy_language_font_16);
-    // The running-timer shortcut is a slim pill between Apps and Home.
-    if(tiny){kit_place(ui.timer_link,100,body+6,w-200,32);kit_small_text(ui.timer_link_title,8,5,w-216,20,&buddy_language_font_14);kit_place(ui.timer_link_progress,8,27,w-216,2);}
-    else{kit_place(ui.timer_link,100,body+7,w-200,30);kit_small_text(ui.timer_link_title,10,4,w-220,18,&buddy_language_font_14);kit_place(ui.timer_link_progress,10,23,w-220,2);}
 }
 /* Lyrics on the smaller screens: the lines take the page and only the transport stays, at the
  * bottom. The timeline, volume, shuffle and repeat come back when lyrics close (refresh_music
