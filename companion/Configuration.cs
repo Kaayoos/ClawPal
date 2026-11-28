@@ -36,6 +36,9 @@ public sealed class Configuration
     // Screen Pin's shortcut; null keeps the default (Win+Alt+P), Key 0 turns the shortcut off.
     public PinHotkey? PinHotkey { get; set; }
     [JsonIgnore] public PinHotkey PinShortcut => PinHotkey ?? Companion.PinHotkey.Default;
+    /* Choices of apps added since this file stopped growing a property per app, by app key and
+       then by the app's own name for the choice (DisplayApp.Setting). Older PC apps ignore it. */
+    public Dictionary<string, Dictionary<string, string>>? AppSettings { get; set; }
     public string UpdateNotificationKey { get; set; } = "";
     // The PC app version whose What's new list has been shown (WhatsNew.cs); empty before any was.
     public string SeenChangesVersion { get; set; } = "";

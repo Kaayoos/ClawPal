@@ -40,6 +40,12 @@ public abstract class DisplayApp
        display's apps/<name>/buddy_<name>_telemetry.c reads it. The apps that came before this hook
        send their sections from Connection.cs under the names in docs/PROTOCOL.md. */
     internal virtual object? Telemetry(Configuration config) => null;
+    /* One of the app's own saved choices (Configuration.AppSettings), or `fallback` when never set. */
+    protected string Setting(Configuration config, string name, string fallback) =>
+        config.AppSettings?.GetValueOrDefault(Key)?.GetValueOrDefault(name) ?? fallback;
+    /* Saves one of the app's choices; AppOptions.Change calls it when the user saves. */
+    protected void SetSetting(Configuration config, string name, string value) =>
+        ((config.AppSettings ??= new()).TryGetValue(Key, out var values) ? values : config.AppSettings[Key] = new())[name] = value;
     /* What belongs to the app on Settings > Apps, under its switch. Nothing by default. */
     internal virtual void Options(AppOptions options) { }
     public override string ToString() => Name;
