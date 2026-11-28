@@ -219,7 +219,8 @@ public sealed class Connection : IDisposable
                             Shortcuts = deckSupported ? new ShortcutStats(deckRev, lit) : null,
                             Mixer = config.DisplaySettings?.Enabled(DisplayApps.Audio) != false ? MixerSnapshot(mixer) : null,
                             Printer = Printers.Snapshot(),
-                            Pins = Pins.Snapshot()
+                            Pins = Pins.Snapshot(),
+                            Sections = AppSections(config)
                         };
                         gaming.SetGpuUsage(sample.Gpu.Usage);
                         sample = sample with { Game = gaming.Snapshot };
@@ -487,6 +488,19 @@ public sealed class Connection : IDisposable
             Log.Write("Shortcuts upload failed: " + error.GetType().Name);
             return false;
         }
+    }
+    /* What app modules add to the frame, each under its own key; a failing app sends nothing. */
+    internal static Dictionary<string, JsonElement>? AppSections(Configuration config)
+    {
+        Dictionary<string, JsonElement>? sections = null;
+        foreach (var app in DisplayApps.All.Where(app => config.DisplaySettings?.Enabled(app) != false))
+        {
+            object? value;
+            try { value = app.Telemetry(config); }
+            catch (Exception error) { Log.Write("App telemetry failed: " + app.Key + " " + error.GetType().Name); continue; }
+            if (value is not null) (sections ??= new())[app.Key] = JsonSerializer.SerializeToElement(value, Protocol.Json);
+        }
+        return sections;
     }
     private static MixerStats? MixerSnapshot(AudioMixer mixer)
     {

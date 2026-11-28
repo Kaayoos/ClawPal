@@ -29,7 +29,8 @@ FLAGS = ["-O2", "-std=gnu17", "-target", "x86_64-windows-gnu", "-w",
 def sources():
     files = sorted((LVGL / "src").rglob("*.c"))
     files += sorted((FW / "ui").glob("*.c"))
-    files += sorted((FW / "apps").glob("*/*.c"))
+    # Telemetry parsers need cJSON; the scenes hand the apps their state directly.
+    files += sorted(f for f in (FW / "apps").glob("*/*.c") if not f.name.endswith("_telemetry.c"))
     files += sorted((FW / "assets").glob("*.c"))
     files += sorted((FW / "language").glob("*.c"))
     # The Pins scenes check their pictures as POST /pin does.

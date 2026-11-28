@@ -35,6 +35,11 @@ public abstract class DisplayApp
     /* The app's title and line in the wide Home preview, in the display's language. */
     internal virtual string PreviewTitle => Key;
     internal virtual string PreviewNote(DeviceSettings settings) => L.DisplayText(settings.Language, "account_limits");
+    /* The app's section of the telemetry frame, sent under its key about once a second while the
+       app is switched on; null sends nothing. Keep it small: the whole frame has 4096 bytes. The
+       display's apps/<name>/buddy_<name>_telemetry.c reads it. The apps that came before this hook
+       send their sections from Connection.cs under the names in docs/PROTOCOL.md. */
+    internal virtual object? Telemetry(Configuration config) => null;
     /* What belongs to the app on Settings > Apps, under its switch. Nothing by default. */
     internal virtual void Options(AppOptions options) { }
     public override string ToString() => Name;

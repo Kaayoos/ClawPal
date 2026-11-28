@@ -176,7 +176,12 @@ public sealed record PcStats(string Type, int V, long Seq, string Hostname, long
     // Which apps open themselves on the display; auto_open_apps says whether any does, for older firmware.
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AutoOpenChoice? AutoOpen = null,
     // Screen Pin's pins (ScreenPinContract.cs); omitted while the Pins app is off.
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PinStats? Pins = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PinStats? Pins = null)
+{
+    /* Sections from app modules (DisplayApp.Telemetry), each under its app's key after the fields
+       above. A display that doesn't know an app ignores its section. */
+    [JsonExtensionData] public Dictionary<string, JsonElement>? Sections { get; init; }
+}
 /* The apps that open on the display by themselves, one choice per app key (telemetry's auto_open).
    Each app's switch lives in its module (Apps/); an app never chosen for opens by itself, as the
    Printer and Pins apps always have. Pins open for a pin the user has just made. */
