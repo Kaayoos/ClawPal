@@ -265,4 +265,17 @@ instruction-bus address and fault when read; `CLAWPAL_PLUGIN` keeps `.rodata` al
 
 ## Space per board
 
-<!-- per-board table -->
+Firmware 0.15.0 with plugins, built and signed for every board. The signed image is padded to
+2,691,072 bytes on each; "left" is the smallest OTA slot less that. Every board's LVGL
+configuration is identical and matches `plugins/sdk/include/sdkconfig.h`.
+
+| Board | Image | OTA slot | Left in the slot | Plugin storage |
+| --- | --- | --- | --- | --- |
+| Guition ESP32-4848S040C-I (`guition-esp32-4848s040c-i`) | 2,657,489 B | 0x3F0000 | 1,437,696 B | 6 × 256 KiB (16 MB layout) |
+| LCDwiki ES3C28P (`lcdwiki-es3c28p`) | 2,660,749 B | 0x3F0000 | 1,437,696 B | 6 × 256 KiB (16 MB layout) |
+| M5Stack CoreS3 (`m5stack-cores3`) | 2,658,229 B | 0x3F0000 | 1,437,696 B | 6 × 256 KiB (16 MB layout) |
+| Waveshare 2.8C (`waveshare-esp32-s3-touch-lcd-2.8c`) | 2,648,265 B | 0x3F0000 | 1,437,696 B | 6 × 256 KiB (16 MB layout) |
+| Waveshare 4.3B (`waveshare-esp32-s3-touch-lcd-4.3b`) | 2,643,153 B | 0x3F0000 | 1,437,696 B | 6 × 256 KiB (16 MB layout) |
+| Waveshare 5 (`waveshare-esp32-s3-touch-lcd-5`) | 2,643,145 B | 0x3F0000 | 1,437,696 B | 6 × 256 KiB (16 MB layout) |
+| Waveshare 7, 16 MB (`waveshare-esp32-s3-touch-lcd-7-16mb`) | 2,643,113 B | 0x3F0000 | 1,437,696 B | 6 × 256 KiB (16 MB layout) |
+| Waveshare 7, 8 MB (`waveshare-esp32-s3-touch-lcd-7-8mb`) | 2,643,141 B | 0x300000 | 454,656 B | 6 × 256 KiB (8 MB layout) |
