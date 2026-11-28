@@ -1,3 +1,4 @@
+using static LegacyApps;
 using ClawPal.Companion;
 using System.Drawing;
 using System.Reflection;
@@ -67,22 +68,22 @@ internal static class UiChecks
                     setup.Close();
                 }
 
-                var settings = new DeviceSettings() with { HomeOrder = [0] };
+                var settings = new DeviceSettings() with { HomeOrder=K(0) };
                 using (var form = new SettingsForm(new Configuration { DisplaySettings = settings }, connection, true) { ShowInTaskbar = false })
                 {
                     form.Show(); Application.DoEvents();
                     void Page(string name) { Descendants(form).OfType<ClawButton>().Single(c => c.Text == name && c.Parent?.Dock == DockStyle.Left).PerformClick(); Application.DoEvents(); }
                     Page("Home");
                     var chips = Descendants(form).OfType<AppChip>().ToArray();
-                    Check(chips.Length > 0 && chips.All(c => c.Enabled) && chips.All(c => c.AppId != 0), "Add to Home offers every enabled app that isn't on Home yet");
-                    chips.First(c => c.AppId == 2).PerformClick(); Application.DoEvents();
+                    Check(chips.Length > 0 && chips.All(c => c.Enabled) && chips.All(c => c.App.Key != Key(0)), "Add to Home offers every enabled app that isn't on Home yet");
+                    chips.First(c => c.App.Key == Key(2)).PerformClick(); Application.DoEvents();
                     var draft = Field<DeviceSettings>(form, "draft");
-                    Check(draft.HomeOrder.SequenceEqual(new[] { 0, 2 }) && !Descendants(form).OfType<AppChip>().Any(c => c.AppId == 2), "Clicking an app adds it to Home and removes it from the choices");
-                    foreach (int id in new[] { 1, 3, 4 }) { Descendants(form).OfType<AppChip>().First(c => c.AppId == id).PerformClick(); Application.DoEvents(); }
+                    Check(draft.HomeOrder.SequenceEqual(K( 0, 2 )) && !Descendants(form).OfType<AppChip>().Any(c => c.App.Key == Key(2)), "Clicking an app adds it to Home and removes it from the choices");
+                    foreach (int id in new[] { 1, 3, 4 }) { Descendants(form).OfType<AppChip>().First(c => c.App.Key == Key(id)).PerformClick(); Application.DoEvents(); }
                     Check(Field<DeviceSettings>(form, "draft").HomeOrder.Length == 5 && Descendants(form).OfType<AppChip>().All(c => !c.Enabled), "A full Home turns the remaining choices off");
                     Page("Apps");
                     var switches = Descendants(form).OfType<ClawSwitch>().Select(s => s.Text).ToArray();
-                    Check(switches.Contains(L.Text("track_game_fps_in_pc_monitor")) && switches.Contains(L.Text("claude_live_limits")) && switches.Contains(DisplayApps.Get(2).Name) && switches.Contains(DisplayApps.Get(4).Name) && switches.Contains(DisplayApps.Get(7).Name), "App options live with their apps on the Apps page");
+                    Check(switches.Contains(L.Text("track_game_fps_in_pc_monitor")) && switches.Contains(L.Text("claude_live_limits")) && switches.Contains(DisplayApps.Get(Key(2)).Name) && switches.Contains(DisplayApps.Get(Key(4)).Name) && switches.Contains(DisplayApps.Get(Key(7)).Name), "App options live with their apps on the Apps page");
                     Check(Descendants(form).OfType<ClawButton>().Any(b => b.Text == L.Text("claude_link_button")), "The Claude Code connection is under Claude Code in Apps");
                     Page("PC app");
                     Check(Descendants(form).OfType<ClawSwitch>().Any(s => s.Text == L.Text("start_clawpal_with_windows")) && !Descendants(form).OfType<ClawSwitch>().Any(s => s.Text == L.Text("claude_live_limits")), "The PC app page keeps only settings for the PC app itself");

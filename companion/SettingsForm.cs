@@ -7,7 +7,7 @@ namespace ClawPal.Companion;
 internal sealed partial class SettingsForm : ClawWindow
 {
     /* Rail order: what the display shows, then this PC. About opens from the version line. */
-    private enum SettingsPage { Home, Apps, Shortcuts, Printers, Clock, Screen, Look, Pc, Connection, Updates, About, WhatsNew }
+    internal enum SettingsPage { Home, Apps, Shortcuts, Printers, Clock, Screen, Look, Pc, Connection, Updates, About, WhatsNew }
     /* Printers opens from Apps (the Printer app's Manage printers); the rail is full at the smallest window. */
     private static readonly SettingsPage[][] Groups = [[SettingsPage.Home, SettingsPage.Apps, SettingsPage.Shortcuts, SettingsPage.Clock, SettingsPage.Screen, SettingsPage.Look], [SettingsPage.Pc, SettingsPage.Connection, SettingsPage.Updates]];
     private readonly Configuration config;
@@ -16,8 +16,9 @@ internal sealed partial class SettingsForm : ClawWindow
     private DeviceSettings draft;
     private string pcLanguage;
     private AutoOpenChoice auto = AutoOpenChoice.All(false);
-    private bool fps, startup, paused, claudeLive, lyricsOn, lyricsAuto, deviceDirty, pcDirty, saving, shortcutsDirty;
-    private int lyricsOffset;
+    private bool startup, paused, deviceDirty, pcDirty, saving, shortcutsDirty;
+    /* Each app's unsaved choices on Settings > Apps (Apps/*.cs), applied to the configuration on Save. */
+    private readonly Dictionary<string, (object Value, Action<Configuration> Apply)> appChoices = new();
     private ShortcutDeck shortcutDeck;
     private readonly bool preview;
     private readonly ClawScrollPanel pages = new() { Dock = DockStyle.Fill, Padding = new Padding(36, 6, 24, 32) };
@@ -43,12 +44,11 @@ internal sealed partial class SettingsForm : ClawWindow
     internal event Action? OpenInstaller;
     // Registers Screen Pin's shortcut again after a save; false when another app owns it.
     internal event Func<bool>? PinShortcutChanged;
-    private PinHotkey pinShortcut;
     private bool pinTaken;
     internal SettingsForm(Configuration config, Connection connection, bool preview = false)
     {
         this.config = config; this.connection = connection; pcLanguage = L.Normalize(config.CompanionLanguage); this.preview = preview; wireless = connection.Settings;
-        draft = config.DisplaySettings ?? DeviceSettings.FromConfiguration(config); shortcutDeck = config.Shortcuts ?? ShortcutDeck.Starter(draft.Language); fps = config.TrackFps; auto = config.AutoOpening; paused = config.Paused; claudeLive = config.ClaudeLiveUsage; lyricsOn = config.SyncedLyrics; lyricsAuto = config.LyricsAutoOpen; lyricsOffset = config.LyricsOffsetMs; pinShortcut = config.PinShortcut; startup = !preview && Startup.Enabled;
+        draft = config.DisplaySettings ?? DeviceSettings.FromConfiguration(config); shortcutDeck = config.Shortcuts ?? ShortcutDeck.Starter(draft.Language); auto = config.AutoOpening; paused = config.Paused; startup = !preview && Startup.Enabled;
         L.SetVariant(draft.Theme);
         Text = L.Text("clawpal_your_desk_companion"); ClientSize = new(1140, 800); AutoScaleMode = AutoScaleMode.Dpi;
         using (var stream = typeof(SettingsForm).Assembly.GetManifestResourceStream("ClawPal.Companion.CrabIcon")) if (stream is not null) Icon = new Icon(stream);
@@ -286,12 +286,12 @@ internal sealed partial class SettingsForm : ClawWindow
         if (addApps is null || addNote is null) return;
         foreach (Control chip in addApps.Controls.Cast<Control>().ToArray()) chip.Dispose();
         bool full = draft.HomeOrder.Length >= 5;
-        var waiting = DisplayApps.All.Where(a => draft.Enabled(a.Id) && !draft.HomeOrder.Contains(a.Id)).ToArray();
+        var waiting = DisplayApps.All.Where(a => draft.Enabled(a) && !draft.HomeOrder.Contains(a.Key)).ToArray();
         addNote.Text = waiting.Length == 0 ? L.Text("all_enabled_apps_are_on_home") : full ? L.Text("home_is_full_remove_one") : L.Text("click_an_app_to_add_it");
         foreach (var app in waiting)
         {
             var chip = new AppChip(app) { Enabled = !full };
-            chip.Click += (_, _) => { if (draft.HomeOrder.Length < 5 && !draft.HomeOrder.Contains(app.Id)) SetDraft(draft with { HomeOrder = draft.HomeOrder.Append(app.Id).ToArray() }); };
+            chip.Click += (_, _) => { if (draft.HomeOrder.Length < 5 && !draft.HomeOrder.Contains(app.Key)) SetDraft(draft with { HomeOrder = draft.HomeOrder.Append(app.Key).ToArray() }); };
             addApps.Controls.Add(chip);
         }
         addApps.PerformLayout();
@@ -302,98 +302,23 @@ internal sealed partial class SettingsForm : ClawWindow
         title.Text = L.Text("a_little_less_or_all_of_it"); subtitle.Text = L.Text("choose_the_apps_available_on_your_display_home_stays");
         var p = Stack(); p.Gap = 34;
         var general = p.Add(new ClawCard(L.Text("auto_open_title")));
-        // One switch per app that can open itself: Media, Codex, Claude Code and the Printer app.
-        general.Add(Switch(DisplayApps.Get(2).Name, auto.Music, value => { auto = auto with { Music = value }; Dirty(false); }), 2);
-        general.Add(Switch(DisplayApps.Get(4).Name, auto.Codex, value => { auto = auto with { Codex = value }; Dirty(false); }), 2);
-        general.Add(Switch(DisplayApps.Get(7).Name, auto.Claude, value => { auto = auto with { Claude = value }; Dirty(false); }), 2);
-        general.Add(Switch(DisplayApps.Get(10).Name, auto.Printer, value => { auto = auto with { Printer = value }; Dirty(false); }), 2);
-        general.Add(Switch(DisplayApps.Get(11).Name, auto.Pins, value => { auto = auto with { Pins = value }; Dirty(false); }), 2);
+        // One switch per app that can open itself (Media, Codex, Claude Code, Printer and Pins).
+        foreach (var app in DisplayApps.All.Where(a => a.OpensByItself))
+            general.Add(Switch(app.Name, auto[app.Key], value => { auto = auto.With(app.Key, value); Dirty(false); }), 2);
         general.Add(Note(L.Text("when_an_enabled_app_opens_on_your_pc_show")));
         foreach (var app in DisplayApps.All)
         {
             var item = p.Add(new ClawStack() { Gap = 10 });
-            var header = new AppHeader(app, draft.Enabled(app.Id)); header.Toggled += on => SetDraft(draft.SetEnabled(app.Id, on)); item.Add(header);
+            var header = new AppHeader(app, draft.Enabled(app)); header.Toggled += on => SetDraft(draft.SetEnabled(app.Key, on)); item.Add(header);
             var options = new ClawStack() { Gap = 10, Padding = new Padding(AppHeader.TextLeft, 0, 0, 0) };
-            if (app.Id == 0)
-            {
-                options.Add(Switch(L.Text("track_game_fps_in_pc_monitor"), fps, value => { fps = value; Dirty(false); }), 2);
-                options.Add(Note(L.Text("uses_windows_frame_events_through_presentmon_game_files_stay")));
-            }
-            else if (app.Id == 2) LyricsOptions(options);
-            else if (app.Id == 7) ClaudeOptions(options);
-            else if (app.Id == 9) options.Add(Note(L.Text("audio_app_note")));
-            else if (app.Id == 11) PinsOptions(options);
-            else if (app.Id == 10) { var edit = new ClawButton { Text = L.Text("manage_printers") }; edit.Click += (_, _) => ShowPage(SettingsPage.Printers); options.Add(Row(0, (edit, 230))); }
-            else if (app.Id == 8) { var edit = new ClawButton { Text = L.Text("edit_shortcut_tiles") }; edit.Click += (_, _) => ShowPage(SettingsPage.Shortcuts); options.Add(Row(0, (edit, 230))); }
-            else if (app.Id is 1 or 6) { var edit = new ClawButton { Text = L.Text("clock_weather_settings") }; edit.Click += (_, _) => ShowPage(SettingsPage.Clock); options.Add(Row(0, (edit, 260))); }
+            app.Options(new AppOptions(options, config, connection, draft, preview,
+                name => appChoices.TryGetValue(name, out var choice) ? choice.Value : null,
+                (name, value, apply) => { appChoices[name] = (value, apply); Dirty(false); },
+                ShowPage, text => status.Text = text, SetMoment));
             if (options.Controls.Count > 0) item.Add(options);
             else options.Dispose();
         }
         p.Add(Note(L.Text("turning_an_app_off_also_removes_its_home_shortcut")));
-    }
-    /* Screen Pin: the shortcut that starts a pin, recorded by pressing it, and how capture works. */
-    private void PinsOptions(ClawStack card)
-    {
-        var field = new ClawTextField { PlaceholderText = L.Text("pin_shortcut_off") };
-        field.Editor.ReadOnly = true; field.Editor.ShortcutsEnabled = false;
-        field.AccessibleName = L.Text("pin_shortcut");
-        void Show() => field.Text = pinShortcut.Text();
-        Show();
-        field.Editor.KeyDown += (_, e) =>
-        {
-            e.SuppressKeyPress = true; e.Handled = true;
-            if (e.KeyCode is Keys.ShiftKey or Keys.ControlKey or Keys.Menu or Keys.LWin or Keys.RWin or Keys.Tab) { e.SuppressKeyPress = e.KeyCode != Keys.Tab; return; }
-            bool win = (GetKeyState(0x5B) & 0x8000) != 0 || (GetKeyState(0x5C) & 0x8000) != 0;
-            int modifiers = (e.Control ? PinHotkey.Control : 0) | (e.Alt ? PinHotkey.Alt : 0) | (e.Shift ? PinHotkey.Shift : 0) | (win ? PinHotkey.Win : 0);
-            if (modifiers == 0 && e.KeyCode is Keys.Back or Keys.Delete) { pinShortcut = new PinHotkey(0, 0); Show(); Dirty(false); return; }
-            var chosen = new PinHotkey(modifiers, (int)e.KeyCode);
-            // A shortcut needs Ctrl, Alt or Win, so typing never starts a pin.
-            if (!chosen.IsValid) { status.Text = L.Text("pin_shortcut_needs_modifier"); return; }
-            pinShortcut = chosen; Show(); Dirty(false);
-        };
-        var reset = new ClawButton { Text = L.Text("pin_shortcut_reset") };
-        reset.Click += (_, _) => { pinShortcut = PinHotkey.Default; Show(); Dirty(false); };
-        card.Add(Caption(L.Text("pin_shortcut")));
-        card.Add(Row(0, (field, 260), (reset, 160)));
-        card.Add(Note(L.Text("pin_shortcut_note")));
-        // Said here too, not only after a save: the shortcut may have been taken since ClawPal started.
-        if (connection.Pins.HotkeyTaken && pinShortcut == config.PinShortcut)
-        {
-            var taken = Note(L.Text("pin_shortcut_in_use", pinShortcut.Text())); taken.ForeColor = ClawTheme.Warning; card.Add(taken);
-        }
-    }
-    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern short GetKeyState(int key);
-    /* Synced lyrics: off until asked for, with what it sends and to whom said beside the switch. */
-    private void LyricsOptions(ClawStack card)
-    {
-        var timing = new ClawSlider
-        {
-            Minimum = -LyricsContract.MaxOffsetMs / 10, Maximum = LyricsContract.MaxOffsetMs / 10,
-            Format = value => (value / 100.0).ToString("+0.00;-0.00;0.00", System.Globalization.CultureInfo.CurrentCulture) + " s",
-            AccessibleName = L.Text("lyrics_timing_value"), Enabled = lyricsOn,
-        };
-        timing.Value = Math.Clamp(lyricsOffset, -LyricsContract.MaxOffsetMs, LyricsContract.MaxOffsetMs) / 10;
-        timing.ValueChanged += (_, _) => { lyricsOffset = timing.Value * 10; Dirty(false); };
-        var automatic = Switch(L.Text("lyrics_auto_open"), lyricsAuto, value => { lyricsAuto = value; Dirty(false); });
-        automatic.Enabled = lyricsOn;
-        card.Add(Switch(L.Text("synced_lyrics"), lyricsOn, value => { lyricsOn = value; timing.Enabled = automatic.Enabled = value; Dirty(false); }), 2);
-        card.Add(Note(L.Text("synced_lyrics_description")), 14);
-        card.Add(automatic, 2);
-        card.Add(Note(L.Text("lyrics_auto_open_note")), 14);
-        card.Add(Column(Caption(L.Text("lyrics_timing")), timing, Note(L.Text("lyrics_timing_note"))));
-    }
-    private void ClaudeOptions(ClawStack card)
-    {
-        card.Add(Caption(L.Text("claude_link_title")), 4);
-        card.Add(Note(L.Text("claude_link_description")));
-        var claudeLink = new ClawButton() { Text = L.Text("claude_link_button") };
-        var claudeUnlink = new ClawButton() { Text = L.Text("claude_link_disconnect") };
-        card.Add(Row(520, (claudeLink, 0), (claudeUnlink, 0)));
-        var claudeStatus = card.Add(Note(preview ? L.Text("claude_link_ready") : ClaudeBridge.Status), 16);
-        var liveSwitch = card.Add(Switch(L.Text("claude_live_limits"), claudeLive, value => { claudeLive = value; Dirty(false); }), 2);
-        card.Add(Note(L.Text("claude_live_description")));
-        claudeLink.Click += (_, _) => { try { if (!preview) ClaudeBridge.Install(); claudeStatus.Text = L.Text("claude_link_ready"); SetMoment("happy"); } catch (Exception error) { claudeStatus.Text = error.Message; SetMoment("error"); } };
-        claudeUnlink.Click += (_, _) => { try { if (!preview) { ClaudeBridge.Uninstall(); config.ClaudeLiveUsage = false; config.Save(); } liveSwitch.Checked = false; claudeLive = false; claudeStatus.Text = L.Text("claude_link_removed"); SetMoment(null); } catch (Exception error) { claudeStatus.Text = error.Message; SetMoment("error"); } };
     }
     private sealed record DeckSize(int Tiles) { public override string ToString() => L.Text("n_tiles", Tiles); }
     /* The deck as the display shows it, beside everything about the chosen tile. */
@@ -412,7 +337,7 @@ internal sealed partial class SettingsForm : ClawWindow
         ShortcutInspector? inspector = null;
         void Change(ShortcutDeck deck) { shortcutDeck = deck; shortcutsDirty = true; Dirty(false); deckPreview.SetDeck(deck); ShowState(); }
         // Says whether the deck can be saved, and if not, why.
-        void ShowState() { try { shortcutDeck.Validate(); state.Text = draft.Enabled(8) ? "" : L.Text("shortcuts_are_off_in_apps"); state.ForeColor = ClawTheme.Muted; } catch (ArgumentException e) { state.Text = e.Message; state.ForeColor = ClawTheme.Warning; } }
+        void ShowState() { try { shortcutDeck.Validate(); state.Text = draft.Enabled(DisplayApps.Shortcuts) ? "" : L.Text("shortcuts_are_off_in_apps"); state.ForeColor = ClawTheme.Muted; } catch (ArgumentException e) { state.Text = e.Message; state.ForeColor = ClawTheme.Warning; } }
         inspector = new ShortcutInspector(() => shortcutDeck, () => draft.Language, Change);
         deckPreview.Changed += deck => { Change(deck); inspector.Bind(deckPreview.Selected); };
         deckPreview.SelectedChanged += slot => inspector.Bind(slot);
@@ -530,10 +455,11 @@ internal sealed partial class SettingsForm : ClawWindow
         night.Add(Note(L.Text("uses_the_display_s_local_time_while_your_pc")));
 
         var offlineCard = p.Add(new ClawSection(L.Text("when_the_pc_has_been_offline_for_30_seconds")));
-        var apps = new[] { new SettingChoice(5, L.Text("home")) }.Concat(DisplayApps.All.Where(a => draft.Enabled(a.Id) && a.Id is not 8 and not 9).Select(a => new SettingChoice(a.Id, a.Name)));
+        // Only apps that need nothing from the PC can stand in while it is away.
+        var apps = new[] { DisplayApps.Home }.Concat(DisplayApps.All.Where(a => draft.Enabled(a) && a.ShownOffline));
         var offline = new ChoiceBox(); foreach (var choice in apps) offline.Items.Add(choice);
-        offline.SelectedIndex = offline.Items.Cast<SettingChoice>().ToList().FindIndex(c => c.Value == (draft.Enabled(draft.OfflineApp) ? draft.OfflineApp : 5));
-        offline.SelectedIndexChanged += (_, _) => { if (offline.SelectedItem is SettingChoice c) SetDraft(draft with { OfflineApp = c.Value }); };
+        offline.SelectedIndex = offline.Items.Cast<DisplayApp>().ToList().FindIndex(c => c.Key == (draft.Enabled(draft.OfflineApp) ? draft.OfflineApp : DisplayApps.Home.Key));
+        offline.SelectedIndexChanged += (_, _) => { if (offline.SelectedItem is DisplayApp c) SetDraft(draft with { OfflineApp = c.Key }); };
         offlineCard.Add(offline); offlineCard.Add(Note(L.Text("clock_is_the_default_a_running_timer_delays_automatic")));
     }
     private void PcPage()
@@ -658,13 +584,13 @@ internal sealed partial class SettingsForm : ClawWindow
         {
             draft.Validate(); shortcutDeck.Validate();
             if (preview) { deviceDirty = pcDirty = shortcutsDirty = false; status.Text = L.Text("preview_only_no_settings_changed"); SetMoment("happy"); return; }
-            if (pcDirty) { Startup.Set(startup); config.TrackFps = fps; config.SetAutoOpen(auto); config.Paused = paused; config.ClaudeLiveUsage = claudeLive; config.SyncedLyrics = lyricsOn; config.LyricsAutoOpen = lyricsAuto; config.LyricsOffsetMs = lyricsOffset; config.CompanionLanguage = pcLanguage; config.PinHotkey = pinShortcut == PinHotkey.Default ? null : pinShortcut; config.Save(); L.SetLanguage(pcLanguage); connection.SetAutoOpen(auto); connection.SetPaused(paused); pcDirty = false;
+            if (pcDirty) { Startup.Set(startup); foreach (var (_, choice) in appChoices) choice.Apply(config); appChoices.Clear(); config.SetAutoOpen(auto); config.Paused = paused; config.CompanionLanguage = pcLanguage; config.Save(); L.SetLanguage(pcLanguage); connection.SetAutoOpen(auto); connection.SetPaused(paused); pcDirty = false;
                 if (PinShortcutChanged?.Invoke() == false) pinTaken = true; }
             if (shortcutsDirty) { config.SetShortcuts(shortcutDeck); connection.ShortcutsChanged(); shortcutsDirty = false; }
             if (deviceDirty) { config.SetDisplaySettings(draft); deviceDirty = false; }
             if (config.SettingsPending) { using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(16)); await wireless.SyncAsync(timeout.Token); }
             // Saved, but another app already owns the pin shortcut: say so rather than fail silently.
-            if (pinTaken) { status.Text = L.Text("pin_shortcut_taken", pinShortcut.Text()); SetMoment("error"); pinTaken = false; }
+            if (pinTaken) { status.Text = L.Text("pin_shortcut_taken", config.PinShortcut.Text()); SetMoment("error"); pinTaken = false; }
             else { status.Text = L.Text("saved_your_desk_your_way"); SetMoment("happy"); }
         }
         catch (Exception e) { status.Text = config.SettingsPending ? L.Text("saved_on_this_pc") + DeviceSettingsClient.FailureMessage(e) : e.Message; SetMoment(e is ArgumentException ? "error" : null); }
@@ -740,7 +666,7 @@ internal sealed partial class SettingsForm : ClawWindow
         protected override void OnPaint(PaintEventArgs e)
         {
             base.OnPaint(e); var g = e.Graphics;
-            AppArtwork.Draw(g, app.Id, new Rectangle(0, (Height - 40) / 2, 40, 40));
+            AppArtwork.Draw(g, app, new Rectangle(0, (Height - 40) / 2, 40, 40));
             ClawTheme.Text(g, app.Name, ClawTheme.Font(ClawTheme.Head, true), Toggle.Checked ? ClawTheme.Ink : ClawTheme.Muted, new Rectangle(TextLeft, 2, Width - TextLeft - 84, 32));
             ClawTheme.Text(g, app.Description, ClawTheme.Font(ClawTheme.Small), ClawTheme.Muted, new Rectangle(TextLeft, 32, Width - TextLeft - 84, 24));
         }

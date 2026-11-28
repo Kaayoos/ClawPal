@@ -1,3 +1,4 @@
+using static LegacyApps;
 using ClawPal.Companion;
 using System.Globalization;
 using System.Reflection;
@@ -11,11 +12,11 @@ internal static class LocalizationChecks
         int passed=0;
         void Check(bool condition,string name){if(!condition)throw new Exception(name);passed++;Console.WriteLine("PASS: "+name);}
         Check(new[]{"en","pl"}.All(code=>L.Languages.Any(l=>l.Code==code)),"language packs are discovered from embedded JSON");
-        var en=new DeviceSettings{Language="en",City="Łódź",HomeOrder=[6,0,3],DimBrightness=25,DimAfterSeconds=300,NightStart=23,NightEnd=8,Use24h=false};
+        var en=new DeviceSettings{Language="en",City="Łódź",HomeOrder=K(6,0,3),DimBrightness=25,DimAfterSeconds=300,NightStart=23,NightEnd=8,Use24h=false};
         var polish=en with{Language="pl"};polish.Validate();
         Check(DeviceSettingsClient.Equivalent(polish,DeviceSettingsClient.Parse(JsonSerializer.Serialize(polish,DeviceSettingsClient.Json)).Settings),"display language survives the wireless settings round-trip");
         Check(!DeviceSettingsClient.Equivalent(en,polish),"language mismatch keeps settings pending instead of reporting success");
-        var legacy=en with{Schema=3};var migrated=DeviceSettingsClient.Parse(JsonSerializer.Serialize(legacy,DeviceSettingsClient.Json)).Settings;
+        var legacy=en with{Schema=3,EnabledApps=4095};var migrated=DeviceSettingsClient.Parse(JsonSerializer.Serialize(legacy,DeviceSettingsClient.Json)).Settings;
         Check(DeviceSettingsClient.Equivalent(migrated,en),"schema 3 upgrades to English while preserving all screen preferences");
         bool rejected=false;try{(en with{Language="not-installed"}).Validate();}catch(ArgumentException){rejected=true;}Check(rejected,"unknown display languages are rejected before sync");
         var assembly=typeof(L).Assembly;

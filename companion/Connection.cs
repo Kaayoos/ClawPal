@@ -32,8 +32,8 @@ public sealed class Connection : IDisposable
     public ScreenPins Pins { get; }
     private void SetMaintenance(bool value){maintenance=value;IsConnected=false;CancelSession();}
     public Connection(Configuration config) { this.config = config; Settings=new(config); Updates=new(config,Settings,SetMaintenance); paused = config.Paused; autoOpen = config.AutoOpening;
-        Printers = new() { Enabled = () => !paused && config.DisplaySettings?.Enabled(10) != false };
-        Pins = new() { Enabled = () => config.DisplaySettings?.Enabled(11) != false, DisplaySize = () => DisplaySize(config) }; }
+        Printers = new() { Enabled = () => !paused && config.DisplaySettings?.Enabled(DisplayApps.Printer) != false };
+        Pins = new() { Enabled = () => config.DisplaySettings?.Enabled(DisplayApps.Pins) != false, DisplaySize = () => DisplaySize(config) }; }
     // The paired board's screen, which bounds how large a pin's picture may be.
     private static (int Width, int Height) DisplaySize(Configuration config)
     {
@@ -62,13 +62,13 @@ public sealed class Connection : IDisposable
         var settingsWorker=Task.Run(()=>Settings.RunAsync(shutdown.Token));
         var updatesWorker=Task.Run(()=>Updates.RunAsync(shutdown.Token));
         using var metrics = new Metrics();
-        using var gaming = new GameActivity { Enabled = () => config.TrackFps && (config.DisplaySettings?.Enabled(0) ?? true) };
+        using var gaming = new GameActivity { Enabled = () => config.TrackFps && (config.DisplaySettings?.Enabled(DisplayApps.Monitor) ?? true) };
         var gameWorker = Task.Run(() => gaming.RunAsync(shutdown.Token));
         _ = gameWorker.ContinueWith(task => Log.Write("Game activity worker stopped: " + task.Exception?.GetBaseException().GetType().Name), TaskContinuationOptions.OnlyOnFaulted);
-        var media = new MediaSessions { Enabled=()=>config.DisplaySettings?.Enabled(2)??true };
+        var media = new MediaSessions { Enabled=()=>config.DisplaySettings?.Enabled(DisplayApps.Media)??true };
         var mediaWorker = Task.Run(() => media.RunAsync(shutdown.Token));
         // Synced lyrics: looked up on LRCLIB only while switched on, and sent to the display once per song.
-        bool LyricsWanted() => config.SyncedLyrics && (config.DisplaySettings?.Enabled(2) ?? true);
+        bool LyricsWanted() => config.SyncedLyrics && (config.DisplaySettings?.Enabled(DisplayApps.Media) ?? true);
         var lyrics = new LyricsService { Enabled = LyricsWanted };
         var lyricsWorker = Task.Run(() => lyrics.RunAsync(media, shutdown.Token));
         _ = lyricsWorker.ContinueWith(task => Log.Write("Lyrics worker stopped: " + task.Exception?.GetBaseException().GetType().Name), TaskContinuationOptions.OnlyOnFaulted);
@@ -80,12 +80,12 @@ public sealed class Connection : IDisposable
         Pins.Changed += Nudge;
         // Channel IDs outlive a reconnect, so the display's faders keep their places.
         var mixer = new AudioMixer();
-        var claude = new ClaudeUsage { Enabled = () => config.DisplaySettings?.Enabled(7) ?? true, LiveUsageEnabled = () => config.ClaudeLiveUsage };
+        var claude = new ClaudeUsage { Enabled = () => config.DisplaySettings?.Enabled(DisplayApps.Claude) ?? true, LiveUsageEnabled = () => config.ClaudeLiveUsage };
         var claudeWorker = Task.Run(() => claude.RunAsync(shutdown.Token));
-        var codex = new CodexUsage { Enabled=()=>config.DisplaySettings?.Enabled(4)??true };
+        var codex = new CodexUsage { Enabled=()=>config.DisplaySettings?.Enabled(DisplayApps.Codex)??true };
         var codexWorker = Task.Run(() => codex.RunAsync(shutdown.Token));
         _ = codexWorker.ContinueWith(task => Log.Write("Codex usage worker stopped: " + task.Exception?.GetBaseException().GetType().Name), TaskContinuationOptions.OnlyOnFaulted);
-        var activity = new CodexActivity { Enabled=()=>config.DisplaySettings?.Enabled(4)??true };
+        var activity = new CodexActivity { Enabled=()=>config.DisplaySettings?.Enabled(DisplayApps.Codex)??true };
         var activityWorker = Task.Run(() => activity.RunAsync(shutdown.Token));
         _ = activityWorker.ContinueWith(task => Log.Write("Codex activity worker stopped: " + task.Exception?.GetBaseException().GetType().Name), TaskContinuationOptions.OnlyOnFaulted);
         var printerWorker = Task.Run(() => Printers.RunAsync(shutdown.Token));
@@ -212,12 +212,12 @@ public sealed class Connection : IDisposable
                         {
                             Music = music with { ControlId = controlResult.Id, ControlOk = controlResult.Ok, ControlError = controlResult.Error, Lyrics = lyricsStats },
                             Codex = codex.Snapshot with { Activity = activity.Snapshot },
-                            Claude = config.DisplaySettings?.Enabled(7)!=false && Settings.FirmwareVersion.Length>0 && Version.TryParse(Settings.FirmwareVersion,out var firmwareVersion) && firmwareVersion>=new Version(0,7,0) ? claude.Snapshot : null,
+                            Claude = config.DisplaySettings?.Enabled(DisplayApps.Claude)!=false && Settings.FirmwareVersion.Length>0 && Version.TryParse(Settings.FirmwareVersion,out var firmwareVersion) && firmwareVersion>=new Version(0,7,0) ? claude.Snapshot : null,
                             AutoOpenApps = autoOpen.Any,
-                            AutoOpen = autoOpen,
+                            AutoOpen = autoOpen.Including(DisplayApps.All.Where(app => app.OpensByItself).Select(app => app.Key)),
                             Away = away ? true : null,
                             Shortcuts = deckSupported ? new ShortcutStats(deckRev, lit) : null,
-                            Mixer = config.DisplaySettings?.Enabled(9) != false ? MixerSnapshot(mixer) : null,
+                            Mixer = config.DisplaySettings?.Enabled(DisplayApps.Audio) != false ? MixerSnapshot(mixer) : null,
                             Printer = Printers.Snapshot(),
                             Pins = Pins.Snapshot()
                         };

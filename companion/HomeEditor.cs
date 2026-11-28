@@ -2,60 +2,6 @@ using System.Drawing.Drawing2D;
 
 namespace ClawPal.Companion;
 
-internal static class AppArtwork
-{
-    private static readonly Dictionary<int,Bitmap> logos=Load();
-    private static Dictionary<int,Bitmap> Load()
-    {
-        var result=new Dictionary<int,Bitmap>();var assembly=typeof(AppArtwork).Assembly;
-        foreach(var (id,name) in new[]{(4,"CodexLogo.png"),(7,"ClaudeLogo2.png")}){
-            var resource=assembly.GetManifestResourceNames().FirstOrDefault(s=>s.EndsWith(name));
-            if(resource is null)continue;using var stream=assembly.GetManifestResourceStream(resource)!;using var bitmap=new Bitmap(stream);result[id]=new Bitmap(bitmap);
-        }
-        return result;
-    }
-    /* accent and weather: the display's colours when drawing a preview of it; this app's otherwise. */
-    internal static void Draw(Graphics g,int id,Rectangle r,Color? accent=null,Color? weather=null)
-    {
-        var ink=accent??ClawTheme.Accent;
-        if(logos.TryGetValue(id,out var image)){var mode=g.InterpolationMode;g.InterpolationMode=InterpolationMode.HighQualityBicubic;g.DrawImage(image,r);g.InterpolationMode=mode;return;}
-        if(id==8){ShortcutArt.Draw(g,"grid",r,ink);return;}
-        var smoothing=g.SmoothingMode;g.SmoothingMode=SmoothingMode.AntiAlias;
-        using var pen=new Pen(id==6?weather??ClawTheme.WeatherApp:ink,Math.Max(1.5f,r.Width/16f)){StartCap=LineCap.Round,EndCap=LineCap.Round,LineJoin=LineJoin.Round};
-        float x=r.X,y=r.Y,w=r.Width,h=r.Height;
-        if(id==0){g.DrawRectangle(pen,x+w*.12f,y+h*.16f,w*.76f,h*.52f);g.DrawLine(pen,x+w*.5f,y+h*.68f,x+w*.5f,y+h*.84f);g.DrawLine(pen,x+w*.3f,y+h*.86f,x+w*.7f,y+h*.86f);}
-        else if(id==2){using var frame=ClawTheme.Round(new RectangleF(x+w*.13f,y+h*.17f,w*.74f,h*.66f),w*.16f);g.DrawPath(pen,frame);
-            g.DrawPolygon(pen,new[]{new PointF(x+w*.43f,y+h*.36f),new PointF(x+w*.64f,y+h*.5f),new PointF(x+w*.43f,y+h*.64f)});}
-        // Three faders at different levels, the display's own Audio mark.
-        else if(id==9){
-            using var knob=new SolidBrush(ink);
-            foreach(var (cx,ky) in new[]{(.26f,.54f),(.5f,.24f),(.74f,.64f)}){
-                g.DrawLine(pen,x+w*cx,y+h*.14f,x+w*cx,y+h*.86f);
-                using var cap=ClawTheme.Round(new RectangleF(x+w*(cx-.1f),y+h*ky,w*.2f,h*.14f),w*.06f);g.FillPath(knob,cap);
-            }
-        }
-        // A printer: the frame, the gantry with its nozzle and a part on the bed, like the display's mark.
-        else if(id==10){
-            using(var frame=ClawTheme.Round(new RectangleF(x+w*.12f,y+h*.1f,w*.76f,h*.8f),w*.08f))g.DrawPath(pen,frame);
-            g.DrawLine(pen,x+w*.12f,y+h*.3f,x+w*.88f,y+h*.3f);
-            g.DrawPolygon(pen,new[]{new PointF(x+w*.44f,y+h*.3f),new PointF(x+w*.56f,y+h*.3f),new PointF(x+w*.5f,y+h*.5f)});
-            g.DrawLine(pen,x+w*.26f,y+h*.78f,x+w*.74f,y+h*.78f);
-            using var part=new SolidBrush(ink);g.FillRectangle(part,x+w*.4f,y+h*.64f,w*.2f,h*.14f);
-        }
-        // Pins: a screen with a selection's corners on it, like the display's mark.
-        else if(id==11){
-            using(var frame=ClawTheme.Round(new RectangleF(x+w*.1f,y+h*.18f,w*.8f,h*.6f),w*.08f))g.DrawPath(pen,frame);
-            g.DrawLine(pen,x+w*.36f,y+h*.88f,x+w*.64f,y+h*.88f);
-            foreach(var (cx,cy,dx,dy) in new[]{(.3f,.36f,1f,1f),(.7f,.36f,-1f,1f),(.3f,.62f,1f,-1f),(.7f,.62f,-1f,-1f)}){
-                g.DrawLine(pen,x+w*cx,y+h*cy,x+w*(cx+dx*.1f),y+h*cy);g.DrawLine(pen,x+w*cx,y+h*cy,x+w*cx,y+h*(cy+dy*.08f));
-            }
-        }
-        else if(id==6){g.DrawEllipse(pen,x+w*.14f,y+h*.08f,w*.38f,h*.38f);g.DrawArc(pen,x+w*.18f,y+h*.4f,w*.32f,h*.34f,90,180);g.DrawArc(pen,x+w*.35f,y+h*.3f,w*.4f,h*.4f,180,180);g.DrawArc(pen,x+w*.64f,y+h*.47f,w*.25f,h*.27f,270,180);g.DrawLine(pen,x+w*.34f,y+h*.74f,x+w*.77f,y+h*.74f);}
-        else {g.DrawEllipse(pen,x+w*.16f,y+h*.16f,w*.68f,h*.68f);g.DrawLine(pen,x+w*.5f,y+h*.5f,x+w*.5f,y+h*.3f);g.DrawLine(pen,x+w*.5f,y+h*.5f,x+w*.68f,y+h*.6f);if(id==3)g.DrawLine(pen,x+w*.4f,y+h*.05f,x+w*.6f,y+h*.05f);}
-        g.SmoothingMode=smoothing;
-    }
-}
-
 /* The display as it stands on a desk: the black slim case (BuddyOS/hardware/slim-case), rendered
    straight on with its screen cut out, so the live preview shows through the glass. Screens of
    another shape get the same case drawn to fit. Every preview of the display sits in one. */
@@ -118,9 +64,9 @@ internal static class DeviceArt
 internal sealed class HomeOrderList : Control
 {
     private DeviceSettings settings;
-    private readonly Dictionary<int,float> positions=new();
+    private readonly Dictionary<string,float> positions=new();
     private readonly System.Windows.Forms.Timer motion=new(){Interval=15};
-    private int dragId=-1, selected, mouseY, offset, hover=-1;
+    private string? dragId; private int selected, mouseY, offset, hover=-1;
     internal event Action<DeviceSettings>? Changed;
     private const int Row=62;
     public HomeOrderList(DeviceSettings value)
@@ -129,8 +75,8 @@ internal sealed class HomeOrderList : Control
         AccessibleName=L.Text("home_shortcuts_drag_to_reorder_alt_and_up_or");AccessibleRole=AccessibleRole.List;
         motion.Tick+=(_,_)=>{
             bool moving=false;
-            for(int i=0;i<settings.HomeOrder.Length;i++) {int id=settings.HomeOrder[i];float target=i*Row;float y=positions.GetValueOrDefault(id,target);y+=(target-y)*.3f;if(Math.Abs(target-y)>.2)moving=true;else y=target;positions[id]=y;}
-            Invalidate();if(!moving&&dragId<0)motion.Stop();
+            for(int i=0;i<settings.HomeOrder.Length;i++) {string id=settings.HomeOrder[i];float target=i*Row;float y=positions.GetValueOrDefault(id,target);y+=(target-y)*.3f;if(Math.Abs(target-y)>.2)moving=true;else y=target;positions[id]=y;}
+            Invalidate();if(!moving&&dragId is null)motion.Stop();
         };
     }
     internal void SetSettings(DeviceSettings value){settings=value;selected=Math.Clamp(selected,0,Math.Max(0,value.HomeOrder.Length-1));if(ClawTheme.Motion)motion.Start();else{positions.Clear();Invalidate();}}
@@ -143,13 +89,13 @@ internal sealed class HomeOrderList : Control
     protected override void OnMouseMove(MouseEventArgs e)
     {
         base.OnMouseMove(e);
-        int over=e.Y/Row>=0&&e.Y/Row<settings.HomeOrder.Length?e.Y/Row:-1;if(over!=hover&&dragId<0){hover=over;Invalidate();}
-        if(dragId<0)return;mouseY=e.Y;int from=Array.IndexOf(settings.HomeOrder,dragId),to=Math.Clamp(e.Y/Row,0,settings.HomeOrder.Length-1);
+        int over=e.Y/Row>=0&&e.Y/Row<settings.HomeOrder.Length?e.Y/Row:-1;if(over!=hover&&dragId is null){hover=over;Invalidate();}
+        if(dragId is null)return;mouseY=e.Y;int from=Array.IndexOf(settings.HomeOrder,dragId),to=Math.Clamp(e.Y/Row,0,settings.HomeOrder.Length-1);
         if(from!=to){selected=to;Change(settings.Move(from,to));}Invalidate();
     }
     protected override void OnMouseLeave(EventArgs e){base.OnMouseLeave(e);hover=-1;Invalidate();}
-    protected override void OnMouseUp(MouseEventArgs e){base.OnMouseUp(e);dragId=-1;Capture=false;motion.Start();Invalidate();}
-    protected override void OnMouseCaptureChanged(EventArgs e){base.OnMouseCaptureChanged(e);if(!Capture){dragId=-1;motion.Start();}}
+    protected override void OnMouseUp(MouseEventArgs e){base.OnMouseUp(e);dragId=null;Capture=false;motion.Start();Invalidate();}
+    protected override void OnMouseCaptureChanged(EventArgs e){base.OnMouseCaptureChanged(e);if(!Capture){dragId=null;motion.Start();}}
     protected override bool IsInputKey(Keys keyData)=> (keyData&Keys.KeyCode) is Keys.Up or Keys.Down || base.IsInputKey(keyData);
     protected override void OnKeyDown(KeyEventArgs e)
     {
@@ -163,18 +109,18 @@ internal sealed class HomeOrderList : Control
     protected override void OnPaint(PaintEventArgs e)
     {
         var g=e.Graphics;g.Clear(Parent?.BackColor??ClawTheme.Screen);
-        for(int i=0;i<settings.HomeOrder.Length;i++){int id=settings.HomeOrder[i];if(id!=dragId)DrawRow(g,id,i,(int)positions.GetValueOrDefault(id,i*Row),i==selected&&Focused&&ShowFocusCues,false,i==hover);}
-        if(dragId>=0)DrawRow(g,dragId,Array.IndexOf(settings.HomeOrder,dragId),Math.Clamp(mouseY-offset,0,Math.Max(0,Height-Row)),false,true,false);
+        for(int i=0;i<settings.HomeOrder.Length;i++){string id=settings.HomeOrder[i];if(id!=dragId)DrawRow(g,id,i,(int)positions.GetValueOrDefault(id,i*Row),i==selected&&Focused&&ShowFocusCues,false,i==hover);}
+        if(dragId is not null)DrawRow(g,dragId,Array.IndexOf(settings.HomeOrder,dragId),Math.Clamp(mouseY-offset,0,Math.Max(0,Height-Row)),false,true,false);
         if(settings.HomeOrder.Length==0)ClawTheme.Text(g,L.Text("just_the_crab_add_a_shortcut_below_whenever_you"),Font,ClawTheme.Muted,new Rectangle(0,8,Width,100),TextFormatFlags.WordBreak|TextFormatFlags.Left|TextFormatFlags.Top);
     }
-    private void DrawRow(Graphics g,int id,int index,int y,bool focus,bool dragging,bool hot)
+    private void DrawRow(Graphics g,string id,int index,int y,bool focus,bool dragging,bool hot)
     {
         var row=new Rectangle(0,y,Width,Row-8);
         ClawTheme.Fill(g,dragging?ClawTheme.Raised:hot?ClawTheme.Mix(ClawTheme.Surface,ClawTheme.Raised,.5f):ClawTheme.Surface,row);
         if(dragging)ClawTheme.Fill(g,ClawTheme.Accent,new Rectangle(0,y,4,row.Height));
         // Six square dots: something to hold.
         using(var dots=new SolidBrush(dragging?ClawTheme.Accent:ClawTheme.Faint))for(int x=0;x<2;x++)for(int j=0;j<3;j++)g.FillRectangle(dots,14+x*6,y+row.Height/2-8+j*6,3,3);
-        AppArtwork.Draw(g,id,new Rectangle(38,y+(row.Height-28)/2,28,28));
+        AppArtwork.Draw(g,DisplayApps.Get(id),new Rectangle(38,y+(row.Height-28)/2,28,28));
         ClawTheme.Text(g,DisplayApps.Get(id).Name,ClawTheme.Font(ClawTheme.Lead,true),ClawTheme.Ink,new Rectangle(80,y,Width-80-44,row.Height));
         // The square minus that takes the app off Home.
         var minus=new Rectangle(Width-32,y+(row.Height-22)/2,22,22);
@@ -239,12 +185,13 @@ internal sealed class HomePreview : Panel
         ClawTheme.Text(g,L.DisplayText(settings.Language,"your_little_desk_companion"),small,look.Muted,R(18,look.Cased?396:428,410,32),TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter);
         int count=settings.HomeOrder.Length,rowHeight=Math.Min(98,412/Math.Max(1,count));
         for(int i=0;i<count;i++){
-            int id=settings.HomeOrder[i],y=34+i*rowHeight,x=0;
+            string id=settings.HomeOrder[i];int y=34+i*rowHeight,x=0;
             // On a cased look each shortcut is a solid block, laid out as the display lays them.
             if(look.Cased){int step=count>4?76:89,height=count>4?70:78;y=(count>4?49:67)+i*step;x=6;ClawTheme.Fill(g,look.Surface,R(464,y,308,height));y+=(height-78)/2;}
-            AppArtwork.Draw(g,id,R(466+x,y+15,46,46),look.Accent,look.WeatherApp);
-            ClawTheme.Text(g,L.DisplayText(settings.Language,id switch{0=>"pc_monitor",1=>"clock",2=>"music",3=>"timer",4=>"codex",7=>"claude",8=>"shortcuts",9=>"audio",_=>"weather"}),rowFont,look.Ink,R(528+x,y+8,254-x*2,34));
-            string note=id switch{0=>L.DisplayText(settings.Language,"live_pc_readings"),1=>L.DisplayText(settings.Language,"local_time"),6=>settings.City,2=>L.DisplayText(settings.Language,"spotify_playback"),3=>L.DisplayText(settings.Language,"a_countdown_for_anything"),8=>L.DisplayText(settings.Language,"your_pc_at_a_tap"),9=>L.DisplayText(settings.Language,"every_app_s_volume"),_=>L.DisplayText(settings.Language,"account_limits")};
+            AppArtwork.Draw(g,DisplayApps.Get(id),R(466+x,y+15,46,46),look.Accent,look.WeatherApp);
+            var app=DisplayApps.Get(id);
+            ClawTheme.Text(g,L.DisplayText(settings.Language,app.PreviewTitle),rowFont,look.Ink,R(528+x,y+8,254-x*2,34));
+            string note=app.PreviewNote(settings);
             ClawTheme.Text(g,note,small,look.Muted,R(528+x,y+43,254-x*2,30));
         }
         if(look.Cased)PaintCase(g,look,R,800,480);
@@ -275,11 +222,11 @@ internal sealed class HomePreview : Panel
         ClawTheme.Text(g,DateTime.Now.ToString(settings.Use24h?"HH:mm":"h:mm"),time,look.Ink,R(12,tiny?4:30,tiny?board.Width-120:260,64));
         ClawTheme.Text(g,DateTime.Now.ToString("ddd, d MMM"),note,look.Muted,R(12,tiny?65:96,board.Width-24,28));
         ClawTheme.Text(g,L.DisplayText(settings.Language,"your_little_desk_companion"),note,look.Muted,R(12,tiny?94:190,board.Width-24,30));
-        for(int i=0;i<settings.HomeOrder.Length;i++){int y=(tiny?124:228)+i*76;if(y>board.Height-44)break;int id=settings.HomeOrder[i];
+        for(int i=0;i<settings.HomeOrder.Length;i++){int y=(tiny?124:228)+i*76;if(y>board.Height-44)break;string id=settings.HomeOrder[i];
             if(look.Cased)ClawTheme.Fill(g,look.Surface,R(12,y,board.Width-24,70));
-            AppArtwork.Draw(g,id,R(17,y+4,56,56),look.Accent,look.WeatherApp);
+            AppArtwork.Draw(g,DisplayApps.Get(id),R(17,y+4,56,56),look.Accent,look.WeatherApp);
             ClawTheme.Text(g,DisplayApps.Get(id).Name,title,look.Ink,R(94,y+4,board.Width-110,28));
-            ClawTheme.Text(g,id==6?settings.City:L.DisplayText(settings.Language,"waiting"),note,look.Muted,R(94,y+38,board.Width-110,24));
+            ClawTheme.Text(g,id==DisplayApps.Weather.Key?settings.City:L.DisplayText(settings.Language,"waiting"),note,look.Muted,R(94,y+38,board.Width-110,24));
         }
         if(look.Cased)PaintCase(g,look,R,board.Width,board.Height);
         else{
@@ -308,12 +255,12 @@ internal sealed class HomePreview : Panel
         PaintWeek(g,R,wide?44:12,wide?285:tiny?90:137,wide?292:board.Width-24,tiny?hoursSmall:hours,tiny?19:22,look);
         if(wide&&!cased)g.DrawLine(rule,R(441,40,0,0).Location,R(441,420,0,0).Location);
         int count=settings.HomeOrder.Length,top=wide?(count>4?49:67):tiny?124:196,step=wide?(count>4?76:89):76;
-        for(int i=0;i<count;i++){int id=settings.HomeOrder[i],x=wide?464:12,y=top+i*step;if(y>board.Height-44)break;
+        for(int i=0;i<count;i++){string id=settings.HomeOrder[i];int x=wide?464:12,y=top+i*step;if(y>board.Height-44)break;
             if(cased){ClawTheme.Fill(g,look.Surface,R(x,y,wide?308:board.Width-24,count>4||!wide?70:78));x+=6;}
             else using(var tile=ClawTheme.Round(R(x,y+2,66,66),12*s))using(var pen=new Pen(look.Border))g.DrawPath(pen,tile);
-            AppArtwork.Draw(g,id,R(x+11,y+13,44,44),look.Accent,look.WeatherApp);
+            AppArtwork.Draw(g,DisplayApps.Get(id),R(x+11,y+13,44,44),look.Accent,look.WeatherApp);
             ClawTheme.Text(g,DisplayApps.Get(id).Name,title,look.Ink,R(x+82,y+4,wide?(cased?214:234):board.Width-110,30));
-            ClawTheme.Text(g,id==6?settings.City:L.DisplayText(language,"waiting"),note,look.Muted,R(x+82,y+38,wide?(cased?214:234):board.Width-110,26));
+            ClawTheme.Text(g,id==DisplayApps.Weather.Key?settings.City:L.DisplayText(language,"waiting"),note,look.Muted,R(x+82,y+38,wide?(cased?214:234):board.Width-110,26));
             if(!cased&&i<count-1)g.DrawLine(rule,R(x+82,y+(count>4?70:78)+6,0,0).Location,R(wide?780:board.Width-12,y+(count>4?70:78)+6,0,0).Location);}
         if(cased)PaintCase(g,look,R,board.Width,board.Height);
         else if(!wide){ClawTheme.Fill(g,look.Background,R(0,board.Height-44,board.Width,44));g.DrawLine(rule,R(0,board.Height-44,0,0).Location,R(board.Width,board.Height-44,0,0).Location);

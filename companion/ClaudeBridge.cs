@@ -104,7 +104,7 @@ internal static class ClaudeBridge
             while((count=reader.Read(buffer,0,buffer.Length))>0){if(text.Length+count>1_048_576)return 0;text.Append(buffer,0,count);}
             input=text.ToString();
             using var json=JsonDocument.Parse(input);
-            if(Configuration.Load(recover:false).DisplaySettings?.Enabled(7)!=false)Store(json.RootElement,statusLine);
+            if(Configuration.Load(recover:false).DisplaySettings?.Enabled(DisplayApps.Claude)!=false)Store(json.RootElement,statusLine);
         } catch { /* A monitor failure must never interrupt a Claude session. */ }
         if(statusLine)ForwardStatusLine(input);
         return 0;
