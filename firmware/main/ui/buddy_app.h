@@ -84,7 +84,13 @@ typedef struct buddy_app_def {
 
     /* Every telemetry frame, after the shell has taken it (buddy_ui_env()->stats is this frame). */
     void (*update)(const buddy_stats_t *stats);
+    /* The same frame, after the shell has chosen the open app: raise or drop the app's alert. */
+    void (*update_late)(void);
     void (*connection)(buddy_connection_state_t state);
+    /* Redraw from the latest frame: the connection or settings changed. */
+    void (*refresh)(void);
+    /* Once a second (countdowns, the history chart). */
+    void (*second)(void);
     /* About every 300 ms, whether or not the app is open. */
     void (*tick)(void);
     /* Later in the same heartbeat, once the shell has settled which app is open: live

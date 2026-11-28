@@ -3,59 +3,6 @@
  * The 320 x 240 screen has 196 pixels above the footer, so each of its views is
  * composed to that height and scrolls a whole view at a time. */
 #if BOARD_DISPLAY_WIDTH < 800
-/* Name and the Usage / Tasks switch share the top row; below it each usage card, or two task
- * rows, fill the screen. A swipe brings the second card with the account status under it. */
-static void tiny_agent(agent_view_t *view){
-    int w=BOARD_DISPLAY_WIDTH,W=w-24,tab=(138-8)/2,top=46,card=140,step=152;
-    // Task rows: title, then project and age, then the state chip on its own line.
-    int title_h=lv_font_get_line_height(&buddy_language_font_16),detail_h=lv_font_get_line_height(&buddy_language_font_14);
-    int details_y=4+title_h,chip_y=details_y+detail_h+1,row=chip_y+detail_h+6+3,row_step=row+2;
-    kit_small_text(view->heading,12,9,w-170,26,&buddy_language_font_20);kit_visible(view->plan,false);kit_visible(view->mascot,false);
-    kit_place(view->tab_track,w-150,6,138,32);
-    for(int i=0;i<2;++i){kit_place(view->tabs[i],4+i*tab,3,tab,26);lv_obj_set_width(view->tab_labels[i],tab-6);
-        lv_obj_set_style_text_font(view->tab_labels[i],&buddy_language_font_14,0);lv_obj_align(view->tab_labels[i],LV_ALIGN_CENTER,0,0);}
-    kit_place(view->usage_body,12,top,W,step+card);kit_place(view->tasks_body,12,top,W,2*row_step+row);
-    // The gauge moves to the card's edge so the countdown keeps its whole line.
-    for(int i=0;i<2;++i){agent_card_layout(view,i,W,card,88,&buddy_language_font_24,&buddy_language_font_14,&buddy_language_font_16,&buddy_language_font_14);
-        lv_obj_set_x(view->gauges[i],16);
-        lv_obj_t *lines[]={view->window_names[i],view->countdowns[i],view->resets[i],view->paces[i]};
-        for(int k=0;k<4;++k){lv_obj_set_x(lines[k],118);lv_obj_set_width(lines[k],W-118-12);}}
-    view->card_top=0;view->card_step=step;view->card_single_top=0;
-    agent_task_layout(view,W,row,row_step,&buddy_language_font_16,&buddy_language_font_14,true);view->chip_below=true;
-    for(int i=0;i<3;++i){
-        lv_obj_set_pos(view->task_titles[i],36,4);lv_obj_set_width(view->task_titles[i],W-52);
-        lv_obj_set_pos(view->task_dots[i],16,4+(title_h-10)/2);
-        lv_obj_set_pos(view->task_details[i],36,details_y);lv_obj_set_width(view->task_details[i],W-52);
-        lv_obj_align(view->task_states[i],LV_ALIGN_TOP_LEFT,36,chip_y);
-    }
-    lv_obj_t *titles[]={view->empty_title,view->tasks_empty_title},*bodies[]={view->empty_body,view->tasks_empty_body};
-    for(int i=0;i<2;++i){kit_small_text(titles[i],0,8,W,30,&buddy_language_font_20);kit_small_text(bodies[i],0,42,W,96,&buddy_language_font_14);}
-    int below=top+step+card+8;
-    lv_obj_t *notes[]={view->status,view->age};
-    for(int i=0;i<2;++i){kit_small_text(notes[i],12,below+i*20,W,20,&buddy_language_font_14);lv_obj_set_style_text_align(notes[i],LV_TEXT_ALIGN_LEFT,0);lv_label_set_long_mode(notes[i],LV_LABEL_LONG_DOT);}
-    lv_obj_t *stops[]={kit_view_start(view->page,0),kit_view_start(view->page,top+step-8)};kit_snap_views(view->page,stops,2);
-}
-static void compact_agent(agent_view_t *view){
-    int w=BOARD_DISPLAY_WIDTH;
-    kit_fit_labels(view->page,w);kit_visible(view->logo,false);
-    if(BOARD_DISPLAY_HEIGHT<400){tiny_agent(view);return;}
-    kit_small_text(view->heading,12,8,w-120,28,&buddy_language_font_20);kit_small_text(view->plan,12,36,w-120,22,&buddy_language_font_14);
-    lv_obj_set_pos(view->mascot,w-106,-15);
-    kit_place(view->tab_track,12,64,w-24,44);
-    for(int i=0;i<2;++i){kit_place(view->tabs[i],4+i*((w-32)/2),4,(w-32)/2,36);lv_obj_set_width(view->tab_labels[i],(w-32)/2-8);lv_obj_align(view->tab_labels[i],LV_ALIGN_CENTER,0,0);}
-    // Usage cards stack full width; the gauge and type scale down with the screen.
-    int card=128,gauge=104,body=card*2+10;
-    kit_place(view->usage_body,12,120,w-24,body);kit_place(view->tasks_body,12,120,w-24,3*88);
-    for(int i=0;i<2;++i)agent_card_layout(view,i,w-24,card,gauge,&buddy_language_font_32,
-        &buddy_language_font_14,&buddy_language_font_20,&buddy_language_font_14);
-    view->card_top=0;view->card_step=card+10;view->card_single_top=0;
-    agent_task_layout(view,w-24,80,88,&buddy_language_font_20,&buddy_language_font_14,false);
-    lv_obj_t *titles[]={view->empty_title,view->tasks_empty_title},*bodies[]={view->empty_body,view->tasks_empty_body};
-    for(int i=0;i<2;++i){kit_small_text(titles[i],0,8,w-24,60,&buddy_language_font_24);kit_small_text(bodies[i],0,74,w-24,170,&buddy_language_font_16);}
-    int below=120+body+8;
-    kit_small_text(view->status,12,below,w-24,22,&buddy_language_font_14);lv_obj_set_style_text_align(view->status,LV_TEXT_ALIGN_LEFT,0);
-    kit_small_text(view->age,12,below+24,w-24,40,&buddy_language_font_14);lv_obj_set_style_text_align(view->age,LV_TEXT_ALIGN_LEFT,0);
-}
 /* PC Monitor: title and connection on one line, then one view each: the pixel PC beside short CPU
  * and GPU cards, both memories, network and the history chart. */
 static void tiny_monitor(void){
@@ -77,7 +24,7 @@ static void tiny_monitor(void){
 }
 static void compact_layout(void){
     int w=BOARD_DISPLAY_WIDTH,h=BOARD_DISPLAY_HEIGHT,body=h-44;bool tiny=h<400;
-    lv_obj_t *pages[]={ui.codex.page,ui.claude.page,ui.chooser,ui.empty,ui.details};
+    lv_obj_t *pages[]={ui.chooser,ui.empty,ui.details};
     for(unsigned i=0;i<sizeof(pages)/sizeof(pages[0]);++i){kit_place(pages[i],0,0,w,body);kit_scrollable(pages[i]);kit_fit_labels(pages[i],w);}
     kit_place(ui.monitor_header,0,0,w,52);lv_obj_set_pos(ui.mascot,4,0);
     kit_small_text(ui.monitor_title,60,7,w-72,26,&buddy_language_font_20);kit_visible(ui.host,false);kit_visible(ui.date,false);kit_visible(ui.dot,false);
@@ -105,7 +52,6 @@ static void compact_layout(void){
     kit_fit_labels(ui.details,w-24);
     for(uint32_t i=0;i<lv_obj_get_child_cnt(ui.details);++i){lv_obj_t *o=lv_obj_get_child(ui.details,i);if(lv_obj_check_type(o,&lv_label_class)){lv_obj_set_style_text_font(o,&buddy_language_font_16,0);}}
     kit_place(ui.empty,12,content,w-24,body-content);kit_small_text(ui.empty_title,0,12,w-24,70,&buddy_language_font_24);kit_small_text(ui.empty_body,0,90,w-24,170,&buddy_language_font_16);kit_small_text(ui.empty_network,0,275,w-24,54,&buddy_language_font_14);
-    compact_agent(&ui.codex);compact_agent(&ui.claude);
     // The app chooser's grid places itself; the smallest screen fits it without a heading.
     kit_small_text(ui.chooser_title,12,10,w-24,34,&buddy_language_font_24);if(tiny)kit_visible(ui.chooser_title,false);
     kit_place(ui.app_transition,(w-128)/2,body-104,128,104);

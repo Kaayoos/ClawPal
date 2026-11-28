@@ -36,6 +36,7 @@
 #include "buddy_app.h"
 #include "buddy_timer_app.h"
 #include "buddy_music_app.h"
+#include "buddy_agents_app.h"
 
 /* Broadcast meter bridge: real channels, shared time, restrained state ink. */
 #define C_BG       BUDDY_COLOR_BG
@@ -69,27 +70,6 @@ typedef struct {
     lv_obj_t *model;
 } channel_t;
 
-/* Codex and Claude Code share one account page; only identity and copy differ. */
-typedef struct {
-    const lv_img_dsc_t *logo;
-    uint32_t accent;
-    buddy_text_key_t title, update_needed, open_on_pc, open_body, sign_in_body, update_body, no_limits_body, reading_body;
-} agent_copy_t;
-
-typedef struct {
-    const buddy_codex_t *data;
-    const agent_copy_t *copy;
-    lv_obj_t *page, *logo, *heading, *plan, *status, *age, *mascot;
-    lv_obj_t *tab_track, *tabs[2], *tab_labels[2];
-    lv_obj_t *usage_body, *tasks_body, *empty_title, *empty_body, *tasks_empty_title, *tasks_empty_body;
-    /* One card per usage window: a gauge of what is left, a marker for time left, and its reset. */
-    lv_obj_t *cards[2], *gauges[2], *time_marks[2], *remaining[2], *remaining_captions[2];
-    lv_obj_t *window_names[2], *countdowns[2], *resets[2], *paces[2];
-    lv_obj_t *task_rows[3], *task_dots[3], *task_titles[3], *task_details[3], *task_states[3];
-    int card_top, card_step, card_single_top, gauge_size;
-    bool working[3], chip_on_details, chip_below, tasks_selected, tab_initialized, tab_manual;
-} agent_view_t;
-
 
 static struct {
     lv_obj_t *screen, *overview, *details, *empty;
@@ -103,7 +83,7 @@ static struct {
     buddy_weather_t weather;
     lv_obj_t *music_page;
     lv_obj_t *timer_page;
-    agent_view_t codex, claude;
+    lv_obj_t *codex_page, *claude_page;
     lv_obj_t *apps_button, *apps_text, *nav_button;
     lv_obj_t *chooser_title, *app_rows[BUDDY_APP_COUNT], *app_names[BUDDY_APP_COUNT], *app_description[BUDDY_APP_COUNT];
     lv_obj_t *music_link, *music_link_title, *music_link_bars[3];
@@ -148,9 +128,10 @@ static struct {
     uint32_t confirm_started;
     char confirm_detail[BUDDY_CONFIRM_DETAIL_SIZE], install_detail[BUDDY_CONFIRM_DETAIL_SIZE];
     /* The approval prompt, and the alert while a Codex or Claude task waits for the user. */
-    kit_prompt_t confirm, alert;
-    buddy_app_t alert_app;
-    char alert_key[112], alert_dismissed[112];
+    kit_prompt_t confirm;
+    /* Alerts the apps raise over everything, by urgency (buddy_ui_alert_shown). */
+    struct { lv_obj_t *page; unsigned urgency; buddy_mascot_state_t mascot; } alerts[4];
+    unsigned alert_count;
     /* A print that finished, failed or paused: the printer's id while it shows, 0 otherwise. */
     kit_prompt_t printer_alert;
     buddy_print_watch_t print_watch;
@@ -184,26 +165,13 @@ static void refresh_footer(void);
 static void chooser_layout(void);
 static void maybe_auto_app(void);
 static lv_obj_t *usage_gauge(lv_obj_t *parent);
-static void refresh_codex(void);
-static void refresh_claude(void);
 static bool music_connected(void);
 static void refresh_activity(void);
 static void refresh_app_cards(void);
 static void animate_destination(void);
 static const char *connection_name(void);
-static bool codex_stale(void);
-static bool claude_stale(void);
-static bool codex_has_windows(void);
-static bool claude_has_windows(void);
-static const char *codex_status_text(void);
-static const char *claude_status_text(void);
-static bool codex_tasks_available(void);
-static bool claude_tasks_available(void);
-static bool codex_tasks_stale(void);
-static bool claude_tasks_stale(void);
 static void refresh_home(void);
 static void refresh_game(void);
-static void refresh_alert(void);
 static void hide_printer_alert(void);
 static bool printer_offered(void);
 static bool pins_offered(void);
@@ -227,7 +195,7 @@ static void dismiss_startup(void)
 }
 
 static buddy_settings_t view_settings = {.enabled_apps = 1023, .weather_enabled = true, .dim_behavior = 1, .dim_after_seconds = 60, .dim_brightness = 40, .night_enabled = true, .night_start = 1, .night_end = 10, .offline_app = 1};
-extern const buddy_app_def_t buddy_clock_app, buddy_timer_app, buddy_music_app;
+extern const buddy_app_def_t buddy_clock_app, buddy_timer_app, buddy_music_app, buddy_codex_app, buddy_claude_app;
 void buddy_ui_refresh_status(void);
 static bool music_connected(void);
 
@@ -334,7 +302,7 @@ static void refresh_display_power(void)
     ui.power_tick = now;
     bool connected = pc_live();
     if ((connected && view_settings.dim_behavior != 2) || touched != ui.last_touch_tick || ui.wake_touch_active ||
-        ui.confirm_action != BUDDY_CONFIRM_NONE || ui.alert_key[0] || ui.printer_alert_id || ui.install_stage != BUDDY_INSTALL_NONE) {
+        ui.confirm_action != BUDDY_CONFIRM_NONE || ui.alert_count || ui.printer_alert_id || ui.install_stage != BUDDY_INSTALL_NONE) {
         ui.idle_ms = 0;
     } else {
         /* Saturation prevents a long unattended run from waking at tick wrap. */
@@ -397,95 +365,6 @@ static void set_string(char *dest, size_t size, const char *src)
     snprintf(dest, size, "%s", src ? src : "");
 }
 
-static bool usage_window_available(const buddy_codex_window_t *window)
-{
-    return window->available && isfinite(window->remaining_percent) &&
-        window->remaining_percent >= 0 && window->remaining_percent <= 100;
-}
-
-static bool agent_has_windows(const buddy_codex_t *data)
-{
-    return ui.have_stats && data->available &&
-        (usage_window_available(&data->primary) || usage_window_available(&data->secondary));
-}
-
-static bool agent_stale(const buddy_codex_t *data)
-{
-    return agent_has_windows(data) && (data->stale || !music_connected());
-}
-
-static bool agent_tasks_available(const buddy_codex_t *data)
-{
-    return ui.have_stats && data->activity.available;
-}
-
-static bool agent_tasks_stale(const buddy_codex_t *data)
-{
-    return agent_tasks_available(data) && (data->activity.stale || !music_connected() ||
-        strcmp(data->activity.status, "closed") == 0 ||
-        (uint64_t)data->activity.age_s + lv_tick_elaps(ui.last_stats_tick) / 1000U > 30U);
-}
-
-/* Accents follow each product's logo; everything else uses the shared theme. */
-static const agent_copy_t codex_copy = {
-    &buddy_logo_codex, 0x8A9CF8, BT_CODEX, BT_CODEX_UPDATE_NEEDED, BT_OPEN_CODEX_ON_YOUR_PC,
-    BT_OPEN_CODEX_OR_CHATGPT_ON_YOUR_PC_YOUR_AVAILABLE, BT_SIGN_IN_TO_CODEX_ON_YOUR_PC_BUDDY_WILL,
-    BT_UPDATE_OR_INSTALL_CODEX_ON_YOUR_PC_BUDDY_NEEDS, BT_YOUR_ACCOUNT_DID_NOT_REPORT_A_USAGE_WINDOW_BUDDY,
-    BT_READING_YOUR_CODEX_ACCOUNT_ON_THE_PC_YOUR_LIMITS,
-};
-static const agent_copy_t claude_copy = {
-    &buddy_logo_claude, 0xDE7656, BT_CLAUDE, BT_CLAUDE_UPDATE_NEEDED, BT_OPEN_CLAUDE_ON_YOUR_PC,
-    BT_OPEN_CLAUDE_OR_CHATGPT_ON_YOUR_PC_YOUR_AVAILABLE, BT_SIGN_IN_TO_CLAUDE_ON_YOUR_PC_BUDDY_WILL,
-    BT_UPDATE_OR_INSTALL_CLAUDE_ON_YOUR_PC_BUDDY_NEEDS, BT_CLAUDE_NO_LIMITS,
-    BT_READING_YOUR_CLAUDE_ACCOUNT_ON_THE_PC_YOUR_LIMITS,
-};
-
-static const char *agent_status_text(const buddy_codex_t *data, const agent_copy_t *copy)
-{
-    if (agent_has_windows(data)) return agent_stale(data) ? BT(BT_CACHED_LIMITS) : BT(BT_ACCOUNT_LIMITS);
-    if (!music_connected()) return BT(BT_WAITING_FOR_PC);
-    const char *status = data->status;
-    if (strcmp(status, "signed_out") == 0 || strcmp(status, "unauthorized") == 0 ||
-        strcmp(status, "sign_in") == 0) return BT(BT_SIGN_IN_ON_YOUR_PC);
-    if (strcmp(status, "runtime_missing") == 0) return BT(copy->update_needed);
-    if (strcmp(status, "no_limits") == 0) return BT(BT_NO_LIMITS_REPORTED);
-    if (strcmp(status, "error") == 0 || strcmp(status, "failed") == 0 ||
-        (strcmp(status, "unavailable") == 0 && data->running)) return BT(BT_LIMITS_UNAVAILABLE);
-    return data->running ? BT(BT_WAITING_FOR_LIMITS) : BT(copy->open_on_pc);
-}
-
-static bool codex_has_windows(void) { return agent_has_windows(&ui.stats.codex); }
-static bool claude_has_windows(void) { return agent_has_windows(&ui.stats.claude); }
-static bool codex_stale(void) { return agent_stale(&ui.stats.codex); }
-static bool claude_stale(void) { return agent_stale(&ui.stats.claude); }
-static bool codex_tasks_available(void) { return agent_tasks_available(&ui.stats.codex); }
-static bool claude_tasks_available(void) { return agent_tasks_available(&ui.stats.claude); }
-static bool codex_tasks_stale(void) { return agent_tasks_stale(&ui.stats.codex); }
-static bool claude_tasks_stale(void) { return agent_tasks_stale(&ui.stats.claude); }
-static const char *codex_status_text(void) { return agent_status_text(&ui.stats.codex, &codex_copy); }
-static const char *claude_status_text(void) { return agent_status_text(&ui.stats.claude, &claude_copy); }
-
-static void activity_age_text(char *buffer, size_t size, uint32_t source_age)
-{
-    uint64_t age = (uint64_t)source_age + lv_tick_elaps(ui.last_stats_tick) / 1000U;
-    if (age < 60) snprintf(buffer, size, BT(BT_LU_S_AGO), (unsigned long)age);
-    else if (age < 3600) snprintf(buffer, size, BT(BT_LU_MIN_AGO), (unsigned long)(age / 60U));
-    else if (age < 86400) snprintf(buffer, size, BT(BT_LU_H_AGO), (unsigned long)(age / 3600U));
-    else snprintf(buffer, size, BT(BT_LU_D_AGO), (unsigned long)(age / 86400U));
-}
-
-static void usage_window_name(char *buffer, size_t size, uint32_t minutes)
-{
-    if (minutes == 10080U) snprintf(buffer, size, BT(BT_WEEKLY_LIMIT));
-    else if (minutes == 1440U) snprintf(buffer, size, BT(BT_DAILY_LIMIT));
-    else if (minutes && minutes % 1440U == 0)
-        snprintf(buffer, size, BT(BT_LU_DAY_LIMIT), (unsigned long)(minutes / 1440U));
-    else if (minutes && minutes % 60U == 0)
-        snprintf(buffer, size, BT(BT_LU_HOUR_LIMIT), (unsigned long)(minutes / 60U));
-    else if (minutes) snprintf(buffer, size, BT(BT_LU_MINUTE_LIMIT), (unsigned long)minutes);
-    else snprintf(buffer, size, BT(BT_USAGE_LIMIT));
-}
-
 static void refresh_app_cards(void)
 {
     if (!ui.app_description[0] || !ui.menu_open) return;
@@ -508,20 +387,8 @@ static void refresh_app_cards(void)
     kit_set_label(ui.app_description[BUDDY_APP_PINS], buddy_pins_page_status());
     kit_set_label(ui.app_description[BUDDY_APP_MUSIC], buddy_music_app.status(value, sizeof(value), false));
     kit_set_label(ui.app_description[BUDDY_APP_TIMER], buddy_timer_app.status(value, sizeof(value), false));
-    const struct { buddy_app_t app; const buddy_codex_t *agent; bool windows, working; const char *status; } agents[] = {
-        { BUDDY_APP_CODEX, &ui.stats.codex, codex_has_windows(), codex_tasks_available() && !codex_tasks_stale(), codex_status_text() },
-        { BUDDY_APP_CLAUDE, &ui.stats.claude, claude_has_windows(), claude_tasks_available() && !claude_tasks_stale(), claude_status_text() },
-    };
-    for (unsigned i = 0; i < 2; ++i) {
-        const buddy_codex_t *agent = agents[i].agent;
-        if (agents[i].working && agent->activity.working_count)
-            snprintf(value, sizeof(value), BT(BT_LU_RECENTLY_WORKING), (unsigned long)agent->activity.working_count);
-        else if (agents[i].windows) {
-            const buddy_codex_window_t *window = usage_window_available(&agent->primary) ? &agent->primary : &agent->secondary;
-            snprintf(value, sizeof(value), BT(BT_0F_REMAINING), window->remaining_percent);
-        } else snprintf(value, sizeof(value), "%s", agents[i].status);
-        kit_set_label(ui.app_description[agents[i].app], value);
-    }
+    kit_set_label(ui.app_description[BUDDY_APP_CODEX], buddy_codex_app.status(value, sizeof(value), false));
+    kit_set_label(ui.app_description[BUDDY_APP_CLAUDE], buddy_claude_app.status(value, sizeof(value), false));
 }
 
 static void refresh_game(void)
@@ -544,7 +411,7 @@ static void refresh_home(void)
     if (!ui.home_page) return;
     bool wifi = ui.connection == BUDDY_WIFI_READY || ui.connection == BUDDY_PC_CONNECTED ||
         (ui.connection == BUDDY_PC_OFFLINE && ui.ip[0]);
-    buddy_home_update(ui.have_stats ? &ui.stats : NULL, music_connected(), wifi, codex_stale(),
+    buddy_home_update(ui.have_stats ? &ui.stats : NULL, music_connected(), wifi, buddy_agent_app_state(BUDDY_APP_CODEX).stale,
                       ui.time_text, ui.date_text, &ui.weather);
 }
 
@@ -598,7 +465,11 @@ static buddy_mascot_state_t mascot_state(void)
     if (ui.install_stage != BUDDY_INSTALL_NONE) return BUDDY_MASCOT_CARRYING;
     if (ui.confirm_action != BUDDY_CONFIRM_NONE)
         return ui.confirm_action == BUDDY_CONFIRM_FIRMWARE ? BUDDY_MASCOT_CARRYING : BUDDY_MASCOT_THINKING;
-    if (ui.alert_key[0]) return BUDDY_MASCOT_THINKING;
+    if (ui.alert_count) {
+        unsigned top = 0;
+        for (unsigned i = 1; i < ui.alert_count; ++i) if (ui.alerts[i].urgency > ui.alerts[top].urgency) top = i;
+        return ui.alerts[top].mascot;
+    }
     if (ui.printer_alert_id) return ui.printer_alert_kind == BUDDY_PRINT_ALERT_FINISHED ? BUDDY_MASCOT_HAPPY :
         ui.printer_alert_kind == BUDDY_PRINT_ALERT_FAILED ? BUDDY_MASCOT_ERROR : BUDDY_MASCOT_THINKING;
     if (ui.transition_active) return ui.transition_mascot;
@@ -608,16 +479,8 @@ static buddy_mascot_state_t mascot_state(void)
     if (ui.active_app == BUDDY_APP_TIMER) return buddy_timer_app.mascot();
     if (ui.active_app == BUDDY_APP_MUSIC)
         return buddy_music_app.mascot();
-    if (ui.active_app == BUDDY_APP_CODEX) {
-        if (music_connected() && (strcmp(ui.stats.codex.status, "error") == 0 || strcmp(ui.stats.codex.status, "failed") == 0))
-            return BUDDY_MASCOT_ERROR;
-        return music_connected() && ui.stats.codex.running ? BUDDY_MASCOT_TYPING : BUDDY_MASCOT_IDLE;
-    }
-    if (ui.active_app == BUDDY_APP_CLAUDE) {
-        if (music_connected() && (strcmp(ui.stats.claude.status, "error") == 0 || strcmp(ui.stats.claude.status, "failed") == 0))
-            return BUDDY_MASCOT_ERROR;
-        return music_connected() && ui.stats.claude.running ? BUDDY_MASCOT_TYPING : BUDDY_MASCOT_IDLE;
-    }
+    if (ui.active_app == BUDDY_APP_CODEX) return buddy_codex_app.mascot();
+    if (ui.active_app == BUDDY_APP_CLAUDE) return buddy_claude_app.mascot();
     if (ui.active_app == BUDDY_APP_CLOCK) return buddy_clock_app.mascot();
     if (ui.connection == BUDDY_PC_CONNECTED) {
         if (!ui.have_stats) return BUDDY_MASCOT_WORKING;
@@ -650,8 +513,8 @@ static void update_large_frame(const lv_img_dsc_t *source)
     lv_obj_t *target_image = ui.startup_mascot ? ui.startup_mascot : overlay_mascot() ? overlay_mascot() :
         ui.active_app == BUDDY_APP_CLOCK ? buddy_clock_app.crab() :
         ui.active_app == BUDDY_APP_TIMER ? buddy_timer_app.crab() :
-        ui.active_app == BUDDY_APP_CODEX ? ui.codex.mascot :
-        ui.active_app == BUDDY_APP_CLAUDE ? ui.claude.mascot :
+        ui.active_app == BUDDY_APP_CODEX ? buddy_codex_app.crab() :
+        ui.active_app == BUDDY_APP_CLAUDE ? buddy_claude_app.crab() :
         ui.active_app == BUDDY_APP_MUSIC ? buddy_music_app.crab() : ui.transition_image;
     lv_img_set_src(target_image, &ui.startup_frame);
     lv_obj_invalidate(target_image);
@@ -688,13 +551,8 @@ static void mascot_tick(lv_timer_t *timer)
         }
     }
     buddy_music_app.animate();
-    /* Tasks that are working right now breathe; the others stay still. */
-    agent_view_t *agent = ui.active_app == BUDDY_APP_CODEX ? &ui.codex : ui.active_app == BUDDY_APP_CLAUDE ? &ui.claude : NULL;
-    if (agent && agent->page && agent->tasks_selected && !ui.menu_open) {
-        lv_opa_t pulse = (lv_tick_get() / 600U) % 2U ? LV_OPA_COVER : LV_OPA_40;
-        for (unsigned i = 0; i < 3; ++i)
-            if (agent->working[i]) lv_obj_set_style_bg_opa(agent->task_dots[i], pulse, 0);
-    }
+    buddy_codex_app.animate();
+    buddy_claude_app.animate();
     /* The approval's time runs out visibly; a waiting task's tile pulses. */
     if (ui.confirm_action != BUDDY_CONFIRM_NONE && ui.confirm.countdown) {
         uint32_t elapsed = lv_tick_elaps(ui.confirm_started), left = elapsed >= CONFIRM_TIMEOUT_MS ? 0 : CONFIRM_TIMEOUT_MS - elapsed;
@@ -793,16 +651,8 @@ static void refresh_visibility(void)
     buddy_clock_app.show(ui.active_app == BUDDY_APP_CLOCK && !ui.menu_open);
     buddy_music_app.show(ui.active_app == BUDDY_APP_MUSIC && !ui.menu_open);
     buddy_timer_app.show(ui.active_app == BUDDY_APP_TIMER && !ui.menu_open);
-    kit_visible(ui.codex.page, ui.active_app == BUDDY_APP_CODEX && !ui.menu_open);
-    if (ui.active_app != BUDDY_APP_CODEX || ui.menu_open) {
-        buddy_ui_motion_cancel(ui.codex.usage_body);
-        buddy_ui_motion_cancel(ui.codex.tasks_body);
-    }
-    kit_visible(ui.claude.page, ui.active_app == BUDDY_APP_CLAUDE && !ui.menu_open);
-    if (ui.active_app != BUDDY_APP_CLAUDE || ui.menu_open) {
-        buddy_ui_motion_cancel(ui.claude.usage_body);
-        buddy_ui_motion_cancel(ui.claude.tasks_body);
-    }
+    buddy_codex_app.show(ui.active_app == BUDDY_APP_CODEX && !ui.menu_open);
+    buddy_claude_app.show(ui.active_app == BUDDY_APP_CLAUDE && !ui.menu_open);
     kit_visible(ui.chooser, ui.menu_open);
     kit_visible(ui.nav_button, !ui.menu_open && !need_setup && (ui.active_app != BUDDY_APP_HOME || app_enabled(BUDDY_APP_CLOCK)));
     kit_visible(ui.details_button, monitor && !need_setup);
@@ -884,9 +734,9 @@ static void refresh_footer(void)
     } else if (ui.active_app == BUDDY_APP_MUSIC && buddy_music_app.footer(buf, sizeof(buf), shortcut)) {
     } else if (shortcut) {
     } else if (ui.active_app == BUDDY_APP_CODEX) {
-        if (!ui.codex.tasks_selected && codex_stale()) snprintf(buf, sizeof(buf), "%s", BT(BT_SAVED_LIMITS_WAITING_FOR_AN_UPDATE));
+        buddy_codex_app.footer(buf, sizeof(buf), false);
     } else if (ui.active_app == BUDDY_APP_CLAUDE) {
-        if (!ui.claude.tasks_selected && claude_stale()) snprintf(buf, sizeof(buf), "%s", BT(BT_SAVED_LIMITS_WAITING_FOR_AN_UPDATE));
+        buddy_claude_app.footer(buf, sizeof(buf), false);
     } else if (ui.active_app == BUDDY_APP_CLOCK) {
         buddy_clock_app.footer(buf, sizeof(buf), false);
     } else if (ui.active_app == BUDDY_APP_MONITOR && ui.have_stats && ui.connection != BUDDY_PC_CONNECTED && ui.connection != BUDDY_PROVISIONING) {
@@ -915,12 +765,13 @@ static void mascot_set_y(void *obj, int32_t value)
 
 static void animate_destination(void)
 {
-    lv_obj_t *objects[] = { ui.overview, ui.details, ui.empty, ui.music_page, ui.timer_page, ui.codex.page, ui.claude.page, ui.home_page, ui.weather_page, ui.shortcuts_page, ui.audio_page, ui.printer_page, ui.pins_page,
-        ui.codex.usage_body, ui.codex.tasks_body, ui.claude.usage_body, ui.claude.tasks_body,
+    lv_obj_t *objects[] = { ui.overview, ui.details, ui.empty, ui.music_page, ui.timer_page, ui.codex_page, ui.claude_page, ui.home_page, ui.weather_page, ui.shortcuts_page, ui.audio_page, ui.printer_page, ui.pins_page,
  };
     for (unsigned i = 0; i < sizeof(objects) / sizeof(objects[0]); ++i)
         buddy_ui_motion_cancel(objects[i]);
     buddy_clock_app.settle();
+    buddy_codex_app.settle();
+    buddy_claude_app.settle();
     for (unsigned i = 0; i < BUDDY_APP_COUNT; ++i) buddy_ui_motion_cancel(ui.app_rows[i]);
     if (ui.menu_open) {
         for (unsigned i = 0; i < BUDDY_APP_COUNT; ++i)
@@ -929,8 +780,8 @@ static void animate_destination(void)
         buddy_clock_app.enter();
     } else {
         lv_obj_t *destination = ui.active_app == BUDDY_APP_WEATHER ? ui.weather_page : ui.active_app == BUDDY_APP_SHORTCUTS ? ui.shortcuts_page : ui.active_app == BUDDY_APP_AUDIO ? ui.audio_page : ui.active_app == BUDDY_APP_PRINTER ? ui.printer_page : ui.active_app == BUDDY_APP_PINS ? ui.pins_page : ui.active_app == BUDDY_APP_HOME ? ui.home_page : ui.active_app == BUDDY_APP_MUSIC ? ui.music_page :
-            ui.active_app == BUDDY_APP_CODEX ? ui.codex.page :
-            ui.active_app == BUDDY_APP_CLAUDE ? ui.claude.page :
+            ui.active_app == BUDDY_APP_CODEX ? ui.codex_page :
+            ui.active_app == BUDDY_APP_CLAUDE ? ui.claude_page :
             ui.active_app == BUDDY_APP_TIMER ? ui.timer_page : ui.details_visible ? ui.details :
             ui.have_stats && ui.connection != BUDDY_PROVISIONING ? ui.overview : ui.empty;
         buddy_ui_motion_enter(destination, 8, 200, 0);
@@ -1161,7 +1012,7 @@ static void refresh_connection(void)
         lv_obj_set_style_text_color(values[i], kit_color(value_ink), 0);
     buddy_monitor_scene_update(NULL, connected);
     buddy_music_app_refresh();
-    refresh_codex(); refresh_claude();
+    buddy_codex_app.refresh(); buddy_claude_app.refresh();
     refresh_footer();
     refresh_visibility();
 }
@@ -1317,7 +1168,7 @@ static void history_tick(lv_timer_t *timer)
     lv_chart_set_next_value(ui.chart, ui.gpu_series,
                            fresh ? history_value(ui.stats.gpu_usage) : LV_CHART_POINT_NONE);
     ui.fresh_sample = false;
-    refresh_codex(); refresh_claude();
+    buddy_codex_app.second(); buddy_claude_app.second();
     refresh_footer();
 }
 
@@ -1351,428 +1202,6 @@ static bool music_connected(void)
            lv_tick_elaps(ui.last_stats_tick) < CLOCK_DELAY_MS;
 }
 
-static void duration_text(char *buffer, size_t size, int64_t seconds)
-{
-    uint64_t minutes = seconds > 0 ? ((uint64_t)seconds + 59U) / 60U : 0;
-    if (minutes >= 1440U) snprintf(buffer, size, BT(BT_LU_D_LU_H), (unsigned long)(minutes / 1440U), (unsigned long)(minutes / 60U % 24U));
-    else if (minutes >= 60U) snprintf(buffer, size, BT(BT_LU_H_LU_MIN), (unsigned long)(minutes / 60U), (unsigned long)(minutes % 60U));
-    else snprintf(buffer, size, BT(BT_LU_MIN), (unsigned long)(minutes ? minutes : 1U));
-}
-
-static void reset_stamp(char *buffer, size_t size, uint32_t resets_at)
-{
-    time_t timestamp = resets_at;
-    struct tm local;
-    localtime_r(&timestamp, &local);
-    char date[96], hour[40];
-    buddy_date(date, sizeof(date), &local, true);
-    kit_hour_text(hour, sizeof(hour), &local);
-    snprintf(buffer, size, "%s %s", date, hour);
-}
-
-/* Projects the window's average use so far. False while it is too early (or the
- * clock is unknown) to say; *runs_out stays 0 when the rest lasts until reset. */
-static bool usage_pace(const buddy_codex_window_t *window, int64_t now, int64_t *runs_out)
-{
-    *runs_out = 0;
-    if (!now || !window->resets_at || !window->window_minutes || (int64_t)window->resets_at <= now) return false;
-    int64_t length = (int64_t)window->window_minutes * 60, left = (int64_t)window->resets_at - now;
-    if (left > length || length - left < length / 10) return false;
-    double used = 100.0 - window->remaining_percent;
-    if (used <= 0) return true;
-    double lasts = window->remaining_percent / (used / (double)(length - left));
-    if ((double)now + lasts < (double)window->resets_at) *runs_out = now + (int64_t)lasts;
-    return true;
-}
-
-/* A 270-degree gauge, open at the bottom and filled clockwise from the lower left. */
-#define GAUGE_START 135
-#define GAUGE_SWEEP 270
-
-static lv_obj_t *usage_gauge(lv_obj_t *parent)
-{
-    lv_obj_t *arc = lv_arc_create(parent);
-    lv_obj_remove_style_all(arc);
-    lv_arc_set_bg_angles(arc, GAUGE_START, (GAUGE_START + GAUGE_SWEEP) % 360);
-    lv_arc_set_range(arc, 0, 1000);
-    lv_obj_set_style_arc_color(arc, kit_color(C_RULE), LV_PART_MAIN);
-    lv_obj_set_style_arc_rounded(arc, !buddy_theme.square, LV_PART_MAIN);
-    lv_obj_set_style_arc_rounded(arc, !buddy_theme.square, LV_PART_INDICATOR);
-    lv_obj_clear_flag(arc, LV_OBJ_FLAG_CLICKABLE);
-    return arc;
-}
-
-/* Lays out one usage card: gauge on the left, name, countdown, reset time and pace beside it. */
-static void agent_card_layout(agent_view_t *view, unsigned i, int width, int height, int gauge,
-                              const lv_font_t *percent_font, const lv_font_t *name_font,
-                              const lv_font_t *countdown_font, const lv_font_t *small_font)
-{
-    lv_obj_set_size(view->cards[i], width, height);
-    int pad = (height - gauge) / 2, arc = gauge / buddy_theme.gauge_div;
-    lv_obj_set_pos(view->gauges[i], pad, pad);
-    lv_obj_set_size(view->gauges[i], gauge, gauge);
-    lv_obj_set_style_arc_width(view->gauges[i], arc, LV_PART_MAIN);
-    lv_obj_set_style_arc_width(view->gauges[i], arc, LV_PART_INDICATOR);
-    lv_obj_set_style_text_font(view->remaining[i], percent_font, 0);
-    lv_obj_set_style_text_font(view->remaining_captions[i], &buddy_language_font_14, 0);
-    /* Smaller gauges have no room for the caption inside the ring; the card says "limit". */
-    bool caption = gauge >= 100;
-    kit_visible(view->remaining_captions[i], caption);
-    lv_obj_align(view->remaining[i], LV_ALIGN_CENTER, 0, caption ? -lv_font_get_line_height(&buddy_language_font_14) / 2 : 0);
-    lv_obj_align(view->remaining_captions[i], LV_ALIGN_CENTER, 0, lv_font_get_line_height(percent_font) / 2);
-    view->gauge_size = gauge;
-    lv_obj_t *lines[] = { view->window_names[i], view->countdowns[i], view->resets[i], view->paces[i] };
-    const lv_font_t *fonts[] = { name_font, countdown_font, small_font, small_font };
-    int text_x = pad + gauge + 18, total = -4;
-    for (unsigned k = 0; k < 4; ++k) total += lv_font_get_line_height(fonts[k]) + 4;
-    int y = (height - total) / 2;
-    for (unsigned k = 0; k < 4; ++k) {
-        int line = lv_font_get_line_height(fonts[k]);
-        lv_obj_set_pos(lines[k], text_x, y);
-        lv_obj_set_size(lines[k], width - text_x - 14, line);
-        lv_obj_set_style_text_font(lines[k], fonts[k], 0);
-        y += line + 4;
-    }
-}
-
-/* Task rows: status dot, title, "project · age" and a state chip, either beside
- * the title or, on the narrowest screens, at the end of the detail line. */
-static void agent_task_layout(agent_view_t *view, int width, int height, int step,
-                              const lv_font_t *title_font, const lv_font_t *detail_font, bool chip_on_details)
-{
-    int title_h = lv_font_get_line_height(title_font), detail_h = lv_font_get_line_height(detail_font);
-    int chip_h = lv_font_get_line_height(&buddy_language_font_14) + 6, y = (height - title_h - 4 - detail_h) / 2;
-    view->chip_on_details = chip_on_details;
-    for (unsigned i = 0; i < 3; ++i) {
-        lv_obj_set_pos(view->task_rows[i], 0, (int)i * step);
-        lv_obj_set_size(view->task_rows[i], width, height);
-        lv_obj_set_pos(view->task_dots[i], 16, y + (title_h - 10) / 2);
-        lv_obj_set_pos(view->task_titles[i], 36, y);
-        lv_obj_set_size(view->task_titles[i], width - 52 - (chip_on_details ? 0 : 150), title_h);
-        lv_obj_set_style_text_font(view->task_titles[i], title_font, 0);
-        lv_obj_set_pos(view->task_details[i], 36, y + title_h + 4);
-        lv_obj_set_size(view->task_details[i], width - 52 - (chip_on_details ? 130 : 0), detail_h);
-        lv_obj_set_style_text_font(view->task_details[i], detail_font, 0);
-        int chip_line = chip_on_details ? y + title_h + 4 : y, chip_line_h = chip_on_details ? detail_h : title_h;
-        lv_obj_align(view->task_states[i], LV_ALIGN_TOP_RIGHT, -14, chip_line + (chip_line_h - chip_h) / 2);
-    }
-}
-
-static void refresh_agent_tasks(agent_view_t *view)
-{
-    const buddy_codex_activity_t *activity = &view->data->activity;
-    bool available = agent_tasks_available(view->data), stale = agent_tasks_stale(view->data);
-    unsigned count = available ? activity->item_count : 0;
-    if (count > 3) count = 3;
-    char buffer[160], age[40];
-    for (unsigned i = 0; i < 3; ++i) {
-        view->working[i] = false;
-        kit_visible(view->task_rows[i], i < count);
-        if (i >= count) continue;
-        const buddy_codex_task_t *task = &activity->items[i];
-        kit_set_label(view->task_titles[i], task->title[0] ? task->title : BT(BT_UNTITLED_TASK));
-        bool recent_working = strcmp(task->state, "working") == 0 &&
-            (uint64_t)task->age_s + lv_tick_elaps(ui.last_stats_tick) / 1000U <= 120U;
-        bool attention = strcmp(task->state, "waiting") == 0 || strcmp(task->state, "interrupted") == 0;
-        const char *state = recent_working ? (stale ? BT(BT_WAS_WORKING) : BT(BT_RECENTLY_WORKING)) :
-            strcmp(task->state, "waiting") == 0 ? BT(BT_WAITING_FOR_YOU) :
-            strcmp(task->state, "completed") == 0 ? BT(BT_COMPLETED) :
-            strcmp(task->state, "interrupted") == 0 ? BT(BT_INTERRUPTED) :
-            strcmp(task->state, "recent") == 0 ? BT(BT_RECENT) : BT(BT_UNKNOWN);
-        /* Working takes the product accent, anything that needs you is amber, the rest stays quiet. */
-        uint32_t tone = recent_working && !stale ? view->copy->accent : attention && !stale ? C_WARNING : C_MUTED;
-        view->working[i] = recent_working && !stale;
-        kit_set_label(view->task_states[i], state);
-        /* The text beside the chip gets whatever width the chip leaves free; a chip on its own line
-         * leaves both lines whole. */
-        lv_coord_t chip = lv_txt_get_width(state, (uint32_t)strlen(state), &buddy_language_font_14, 0, LV_TEXT_FLAG_NONE) + 20;
-        lv_obj_t *beside = view->chip_on_details ? view->task_details[i] : view->task_titles[i];
-        if (!view->chip_below) lv_obj_set_width(beside, lv_obj_get_width(view->task_rows[i]) - 36 - 14 - chip - 12);
-        lv_obj_set_style_text_color(view->task_states[i], kit_color(tone), 0);
-        lv_obj_set_style_bg_color(view->task_states[i], lv_color_mix(kit_color(tone), kit_color(BUDDY_COLOR_SURFACE), 44), 0);
-        lv_obj_set_style_bg_color(view->task_dots[i], kit_color(tone), 0);
-        if (!view->working[i]) lv_obj_set_style_bg_opa(view->task_dots[i], LV_OPA_COVER, 0);
-        if (strcmp(task->state, "unknown") == 0 && task->age_s >= 31536000U) snprintf(age, sizeof(age), BT(BT_ACTIVITY_TIME_UNKNOWN));
-        else activity_age_text(age, sizeof(age), task->age_s);
-        snprintf(buffer, sizeof(buffer), "%s \xC2\xB7 %s", task->project[0] ? task->project : BT(BT_NO_PROJECT_RECORDED), age);
-        kit_set_label(view->task_details[i], buffer);
-    }
-    kit_visible(view->tasks_empty_title, !count);
-    kit_visible(view->tasks_empty_body, !count);
-    if (!count) {
-        const char *title = available ? BT(BT_NO_RECENT_TASKS_RECORDED) : BT(BT_WAITING_FOR_TASK_ACTIVITY);
-        const char *body = available ? BT(BT_THIS_LOCAL_SNAPSHOT_CONTAINS_NO_RECENT_TASK_ENTRIES) :
-            BT(BT_RECENT_TASK_RECORDS_WILL_APPEAR_WHEN_THE_PC_CAN);
-        if (!available && !music_connected()) {
-            title = BT(BT_WAITING_FOR_YOUR_PC);
-            body = BT(BT_KEEP_CLAWPAL_RUNNING_IN_YOUR_PC_S_TRAY_RECORDED);
-        } else if (!available && (strcmp(activity->status, "closed") == 0 || !view->data->running)) {
-            title = BT(view->copy->open_on_pc);
-            body = BT(BT_BUDDY_WILL_SHOW_RECENT_LOCAL_TASK_RECORDS_WHEN_THEY);
-        } else if (!available && (strcmp(activity->status, "error") == 0 || strcmp(activity->status, "unavailable") == 0)) {
-            title = BT(BT_TASK_ACTIVITY_UNAVAILABLE);
-            body = BT(BT_THE_PC_COULD_NOT_READ_LOCAL_TASK_RECORDS_BUDDY);
-        }
-        kit_set_label(view->tasks_empty_title, title);
-        kit_set_label(view->tasks_empty_body, body);
-    }
-    if (!view->tasks_selected) return;
-    if (!available) snprintf(buffer, sizeof(buffer), BT(BT_RECORDED_ACTIVITY));
-    else if (stale) snprintf(buffer, sizeof(buffer), BT(BT_CACHED_LU_RECORDED_TASKS), (unsigned long)activity->total_count);
-    else snprintf(buffer, sizeof(buffer), BT(BT_LU_RECENTLY_WORKING_LU_RECORDED),
-        (unsigned long)activity->working_count, (unsigned long)activity->total_count);
-    kit_set_label(view->plan, buffer);
-    const char *status = !available ? BT(BT_ACTIVITY_UNAVAILABLE) : stale ? BT(BT_CACHED_ACTIVITY) :
-        strcmp(activity->status, "partial") == 0 ? BT(BT_PARTIAL_SNAPSHOT) : BT(BT_LOCAL_SNAPSHOT);
-    kit_set_label(view->status, status);
-    lv_obj_set_style_text_color(view->status, kit_color(stale || !available ? C_WARNING : C_MUTED), 0);
-    if (available) {
-        activity_age_text(age, sizeof(age), activity->age_s);
-        snprintf(buffer, sizeof(buffer), BT(BT_S_S_RECENT_LOCAL_RECORDS_ONLY), stale ? BT(BT_CACHED_SNAPSHOT) : BT(BT_SNAPSHOT), age);
-    } else snprintf(buffer, sizeof(buffer), BT(BT_NO_LOCAL_TASK_SNAPSHOT_AVAILABLE));
-    kit_set_label(view->age, buffer);
-}
-
-/* The marker sits on the gauge where usage would be if spread evenly over the window. */
-static void place_time_mark(agent_view_t *view, unsigned i, const buddy_codex_window_t *window, int64_t now)
-{
-    int64_t length = (int64_t)window->window_minutes * 60, left = (int64_t)window->resets_at - now;
-    bool known = now && window->resets_at && length > 0 && left > 0 && left <= length;
-    kit_visible(view->time_marks[i], known);
-    if (!known) return;
-    int size = view->gauge_size, radius = size / 2 - size / 20;
-    int16_t angle = (int16_t)(GAUGE_START + GAUGE_SWEEP * left / length);
-    lv_obj_set_pos(view->time_marks[i], size / 2 + radius * lv_trigo_cos(angle) / LV_TRIGO_SIN_MAX - 6,
-                   size / 2 + radius * lv_trigo_sin(angle) / LV_TRIGO_SIN_MAX - 6);
-}
-
-static void refresh_agent(agent_view_t *view)
-{
-    if (!view->page) return;
-    const buddy_codex_t *data = view->data;
-    const agent_copy_t *copy = view->copy;
-    bool available = agent_has_windows(data), stale = agent_stale(data);
-    if (!view->tab_initialized && !view->tab_manual && agent_tasks_available(data)) {
-        view->tasks_selected = data->activity.item_count > 0 && data->activity.working_count > 0 && !agent_tasks_stale(data);
-        view->tab_initialized = true;
-    }
-    kit_set_label(view->status, agent_status_text(data, copy));
-    lv_obj_set_style_text_color(view->status, kit_color(stale || !available ? C_WARNING : copy->accent), 0);
-    char buffer[160], when[96];
-    if (data->plan[0]) snprintf(buffer, sizeof(buffer), BT(BT_S_PLAN), data->plan);
-    else snprintf(buffer, sizeof(buffer), BT(BT_ACCOUNT_USAGE));
-    kit_set_label(view->plan, buffer);
-    const buddy_codex_window_t *windows[2];
-    unsigned count = 0;
-    if (available && usage_window_available(&data->primary)) windows[count++] = &data->primary;
-    if (available && usage_window_available(&data->secondary)) windows[count++] = &data->secondary;
-    int64_t now = kit_wall_clock();
-    for (unsigned i = 0; i < 2; ++i) {
-        kit_visible(view->cards[i], i < count);
-        if (i >= count) continue;
-        const buddy_codex_window_t *window = windows[i];
-        lv_obj_set_y(view->cards[i], count == 1 ? view->card_single_top : view->card_top + (int)i * view->card_step);
-        usage_window_name(buffer, sizeof(buffer), window->window_minutes);
-        kit_set_label(view->window_names[i], buffer);
-        snprintf(buffer, sizeof(buffer), window->remaining_percent < 10.f ? "%.1f%%" : "%.0f%%", window->remaining_percent);
-        kit_set_label(view->remaining[i], buffer);
-        uint32_t level = stale ? C_MUTED : window->remaining_percent < 20.f ? C_WARNING : copy->accent;
-        lv_obj_set_style_text_color(view->remaining[i], kit_color(stale ? C_MUTED : C_TEXT), 0);
-        lv_obj_set_style_arc_color(view->gauges[i], kit_color(level), LV_PART_INDICATOR);
-        lv_arc_set_value(view->gauges[i], (int16_t)lroundf(window->remaining_percent * 10.f));
-        place_time_mark(view, i, window, now);
-        if (window->resets_at && now && (int64_t)window->resets_at > now) {
-            duration_text(when, sizeof(when), (int64_t)window->resets_at - now);
-            snprintf(buffer, sizeof(buffer), BT(BT_RESETS_IN_S), when);
-            kit_set_label(view->countdowns[i], buffer);
-            reset_stamp(buffer, sizeof(buffer), window->resets_at);
-            kit_set_label(view->resets[i], buffer);
-        } else {
-            if (window->resets_at) {
-                reset_stamp(when, sizeof(when), window->resets_at);
-                snprintf(buffer, sizeof(buffer), BT(BT_RESETS_VALUE), when);
-            } else if (window->reset_text[0]) snprintf(buffer, sizeof(buffer), BT(BT_RESETS_VALUE), window->reset_text);
-            else snprintf(buffer, sizeof(buffer), BT(BT_RESET_TIME_UNAVAILABLE));
-            kit_set_label(view->countdowns[i], buffer);
-            kit_set_label(view->resets[i], "");
-        }
-        int64_t runs_out;
-        bool pace = !stale && usage_pace(window, now, &runs_out);
-        if (window->remaining_percent <= 0.f) {
-            kit_set_label(view->paces[i], BT(BT_LIMIT_REACHED));
-            lv_obj_set_style_text_color(view->paces[i], kit_color(C_WARNING), 0);
-        } else if (pace && runs_out) {
-            time_t timestamp = (time_t)runs_out;
-            struct tm local;
-            localtime_r(&timestamp, &local);
-            kit_hour_text(when, sizeof(when), &local);
-            snprintf(buffer, sizeof(buffer), BT(BT_RUNS_OUT_AROUND_S), when);
-            kit_set_label(view->paces[i], buffer);
-            lv_obj_set_style_text_color(view->paces[i], kit_color(C_WARNING), 0);
-        } else {
-            kit_set_label(view->paces[i], pace ? BT(BT_LASTS_UNTIL_RESET) : "");
-            lv_obj_set_style_text_color(view->paces[i], kit_color(copy->accent), 0);
-        }
-    }
-    kit_visible(view->empty_title, !available);
-    kit_visible(view->empty_body, !available);
-    if (available) {
-        uint64_t age = (uint64_t)data->age_s + lv_tick_elaps(ui.last_stats_tick) / 1000U;
-        const char *label = stale ? BT(BT_CACHED_UPDATED) : BT(BT_UPDATED);
-        if (age < 60) snprintf(buffer, sizeof(buffer), BT(BT_S_LU_S_AGO), label, (unsigned long)age);
-        else if (age < 3600) snprintf(buffer, sizeof(buffer), BT(BT_S_LU_MIN_AGO), label, (unsigned long)(age / 60));
-        else if (age < 86400) snprintf(buffer, sizeof(buffer), BT(BT_S_LU_H_AGO), label, (unsigned long)(age / 3600));
-        else snprintf(buffer, sizeof(buffer), BT(BT_S_LU_D_AGO), label, (unsigned long)(age / 86400));
-        kit_set_label(view->age, buffer);
-    } else {
-        kit_set_label(view->empty_title, agent_status_text(data, copy));
-        const char *body = BT(copy->open_body);
-        if (!music_connected()) body = BT(BT_KEEP_CLAWPAL_RUNNING_IN_YOUR_PC_S_TRAY_LIMITS);
-        else if (strcmp(data->status, "sign_in") == 0 || strcmp(data->status, "signed_out") == 0 ||
-                 strcmp(data->status, "unauthorized") == 0) body = BT(copy->sign_in_body);
-        else if (strcmp(data->status, "runtime_missing") == 0) body = BT(copy->update_body);
-        else if (strcmp(data->status, "no_limits") == 0) body = BT(copy->no_limits_body);
-        else if (strcmp(data->status, "error") == 0 || strcmp(data->status, "failed") == 0)
-            body = BT(BT_THE_PC_COULD_NOT_REFRESH_YOUR_ACCOUNT_LIMITS_BUDDY);
-        else if (strcmp(data->status, "unavailable") == 0 && data->running)
-            body = BT(BT_YOUR_ACCOUNT_LIMITS_ARE_NOT_AVAILABLE_YET_BUDDY_WILL);
-        else if (data->running) body = BT(copy->reading_body);
-        kit_set_label(view->empty_body, body);
-        kit_set_label(view->age, BT(BT_NO_ACCOUNT_LIMITS_AVAILABLE));
-    }
-    refresh_agent_tasks(view);
-    kit_visible(view->usage_body, !view->tasks_selected);
-    kit_visible(view->tasks_body, view->tasks_selected);
-    for (unsigned i = 0; i < 2; ++i) {
-        bool selected = (i == 1) == view->tasks_selected;
-        lv_obj_set_style_bg_opa(view->tabs[i], selected ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
-        /* On a cased look the chosen tab is a solid block of the product's colour with dark ink. */
-        lv_obj_set_style_text_color(view->tab_labels[i], kit_color(selected ? (buddy_theme.cased ? BUDDY_COLOR_FRAME_INK : copy->accent) : C_MUTED), 0);
-    }
-    refresh_app_cards();
-}
-
-static void refresh_codex(void) { refresh_agent(&ui.codex); }
-static void refresh_claude(void) { refresh_agent(&ui.claude); }
-
-static void agent_tab_clicked(lv_event_t *event)
-{
-    agent_view_t *view = lv_event_get_user_data(event);
-    bool tasks = (uintptr_t)lv_obj_get_user_data(lv_event_get_current_target(event)) == 1;
-    view->tab_manual = true;
-    view->tab_initialized = true;
-    if (tasks == view->tasks_selected) return;
-    view->tasks_selected = tasks;
-    refresh_agent(view);
-    refresh_footer();
-    buddy_ui_motion_enter(tasks ? view->tasks_body : view->usage_body, 6, 180, 0);
-}
-
-static void create_agent_page(agent_view_t *view, const buddy_codex_t *data, const agent_copy_t *copy)
-{
-    view->data = data;
-    view->copy = copy;
-    view->page = kit_box(ui.screen, 0, 0, 800, 440);
-    view->logo = lv_img_create(view->page);
-    lv_img_set_src(view->logo, copy->logo);
-    lv_img_set_zoom(view->logo, 192);
-    lv_obj_set_pos(view->logo, 21, 14);
-    lv_obj_clear_flag(view->logo, LV_OBJ_FLAG_CLICKABLE);
-    view->heading = kit_text(view->page, BT(copy->title), 84, 18, 420, &buddy_language_font_24, C_TEXT);
-    view->plan = kit_text(view->page, BT(BT_ACCOUNT_USAGE), 84, 52, 420, &buddy_language_font_16, C_MUTED);
-    /* Segmented Usage / Tasks switch. */
-    view->tab_track = kit_surface_card(view->page, LV_RADIUS_CIRCLE);
-    lv_obj_set_pos(view->tab_track, 532, 20);
-    lv_obj_set_size(view->tab_track, 240, 46);
-    for (unsigned i = 0; i < 2; ++i) {
-        view->tabs[i] = kit_box(view->tab_track, 4 + (int)i * 116, 4, 116, 38);
-        lv_obj_add_flag(view->tabs[i], LV_OBJ_FLAG_CLICKABLE);
-        lv_obj_set_style_radius(view->tabs[i], buddy_theme_round(LV_RADIUS_CIRCLE), 0);
-        lv_obj_set_style_bg_color(view->tabs[i], kit_color(buddy_theme.cased ? copy->accent : C_RULE), 0);
-        lv_obj_set_style_bg_color(view->tabs[i], kit_color(C_PRESSED), LV_STATE_PRESSED);
-        lv_obj_set_style_bg_opa(view->tabs[i], LV_OPA_COVER, LV_STATE_PRESSED);
-        view->tab_labels[i] = kit_text(view->tabs[i], i ? BT(BT_TASKS) : BT(BT_USAGE), 0, 0, 108, &buddy_language_font_16, C_MUTED);
-        lv_obj_set_style_text_align(view->tab_labels[i], LV_TEXT_ALIGN_CENTER, 0);
-        lv_obj_align(view->tab_labels[i], LV_ALIGN_CENTER, 0, 0);
-        lv_obj_set_user_data(view->tabs[i], (void *)(uintptr_t)i);
-        lv_obj_add_event_cb(view->tabs[i], agent_tab_clicked, LV_EVENT_CLICKED, view);
-    }
-    kit_rule(view->page, 28, 84, 744, 1);
-
-    /* The crab, the account status and its freshness share the right column. */
-    view->mascot = lv_img_create(view->page);
-    lv_obj_set_pos(view->mascot, 636, 116);
-    lv_img_set_antialias(view->mascot, false);
-    lv_obj_clear_flag(view->mascot, LV_OBJ_FLAG_CLICKABLE);
-    view->status = kit_text(view->page, BT(BT_WAITING_FOR_PC), 600, 228, 172, &buddy_language_font_16, C_WARNING);
-    lv_label_set_long_mode(view->status, LV_LABEL_LONG_WRAP);
-    lv_obj_set_height(view->status, 48);
-    lv_obj_set_style_text_align(view->status, LV_TEXT_ALIGN_CENTER, 0);
-    view->age = kit_text(view->page, BT(BT_NO_ACCOUNT_LIMITS_AVAILABLE), 600, 280, 172, &buddy_language_font_14, C_MUTED);
-    lv_label_set_long_mode(view->age, LV_LABEL_LONG_WRAP);
-    lv_obj_set_height(view->age, 64);
-    lv_obj_set_style_text_align(view->age, LV_TEXT_ALIGN_CENTER, 0);
-
-    view->usage_body = kit_box(view->page, 28, 100, 548, 300);
-    for (unsigned i = 0; i < 2; ++i) {
-        view->cards[i] = kit_surface_card(view->usage_body, 16);
-        view->gauges[i] = usage_gauge(view->cards[i]);
-        view->remaining[i] = lv_label_create(view->gauges[i]);
-        lv_label_set_text(view->remaining[i], "--");
-        lv_obj_set_style_text_color(view->remaining[i], kit_color(C_TEXT), 0);
-        view->remaining_captions[i] = lv_label_create(view->gauges[i]);
-        lv_label_set_text(view->remaining_captions[i], BT(BT_GAUGE_LEFT));
-        lv_obj_set_style_text_color(view->remaining_captions[i], kit_color(C_MUTED), 0);
-        view->time_marks[i] = kit_box(view->gauges[i], 0, 0, 12, 12);
-        lv_obj_set_style_radius(view->time_marks[i], buddy_theme_round(LV_RADIUS_CIRCLE), 0);
-        lv_obj_set_style_bg_color(view->time_marks[i], kit_color(C_TEXT), 0);
-        lv_obj_set_style_bg_opa(view->time_marks[i], LV_OPA_COVER, 0);
-        lv_obj_set_style_border_color(view->time_marks[i], kit_color(BUDDY_COLOR_SURFACE), 0);
-        lv_obj_set_style_border_width(view->time_marks[i], 3, 0);
-        view->window_names[i] = kit_text(view->cards[i], BT(BT_USAGE_LIMIT), 0, 0, 100, &buddy_language_font_16, C_MUTED);
-        view->countdowns[i] = kit_text(view->cards[i], "", 0, 0, 100, &buddy_language_font_24, C_TEXT);
-        view->resets[i] = kit_text(view->cards[i], "", 0, 0, 100, &buddy_language_font_16, C_MUTED);
-        view->paces[i] = kit_text(view->cards[i], "", 0, 0, 100, &buddy_language_font_16, copy->accent);
-        agent_card_layout(view, i, 548, 140, 116, &buddy_language_font_32, &buddy_language_font_16,
-                          &buddy_language_font_24, &buddy_language_font_16);
-    }
-    view->card_top = 0;
-    view->card_step = 152;
-    view->card_single_top = 76;
-    view->empty_title = kit_text(view->usage_body, BT(BT_WAITING_FOR_PC), 0, 40, 548, &buddy_language_font_32, C_TEXT);
-    lv_obj_set_height(view->empty_title, 84);
-    view->empty_body = kit_text(view->usage_body, "", 0, 140, 548, &buddy_language_font_20, C_MUTED);
-    lv_obj_set_height(view->empty_body, 120);
-    lv_label_set_long_mode(view->empty_body, LV_LABEL_LONG_WRAP);
-
-    view->tasks_body = kit_box(view->page, 28, 100, 548, 300);
-    for (unsigned i = 0; i < 3; ++i) {
-        view->task_rows[i] = kit_surface_card(view->tasks_body, 14);
-        view->task_dots[i] = kit_box(view->task_rows[i], 0, 0, 10, 10);
-        lv_obj_set_style_radius(view->task_dots[i], buddy_theme_round(LV_RADIUS_CIRCLE), 0);
-        lv_obj_set_style_bg_opa(view->task_dots[i], LV_OPA_COVER, 0);
-        view->task_titles[i] = kit_text(view->task_rows[i], "", 0, 0, 100, &buddy_language_font_20, C_TEXT);
-        view->task_details[i] = kit_text(view->task_rows[i], "", 0, 0, 100, &buddy_language_font_16, C_MUTED);
-        view->task_states[i] = lv_label_create(view->task_rows[i]);
-        lv_obj_set_style_text_font(view->task_states[i], &buddy_language_font_14, 0);
-        lv_obj_set_style_bg_opa(view->task_states[i], LV_OPA_COVER, 0);
-        lv_obj_set_style_radius(view->task_states[i], buddy_theme_round(LV_RADIUS_CIRCLE), 0);
-        lv_obj_set_style_pad_hor(view->task_states[i], 10, 0);
-        lv_obj_set_style_pad_ver(view->task_states[i], 3, 0);
-        lv_label_set_text(view->task_states[i], "");
-    }
-    agent_task_layout(view, 548, 90, 102, &buddy_language_font_20, &buddy_language_font_16, false);
-    view->tasks_empty_title = kit_text(view->tasks_body, BT(BT_WAITING_FOR_TASK_ACTIVITY), 0, 40, 548, &buddy_language_font_32, C_TEXT);
-    lv_obj_set_height(view->tasks_empty_title, 84);
-    view->tasks_empty_body = kit_text(view->tasks_body, "", 0, 140, 548, &buddy_language_font_20, C_MUTED);
-    lv_label_set_long_mode(view->tasks_empty_body, LV_LABEL_LONG_WRAP);
-    lv_obj_set_height(view->tasks_empty_body, 120);
-    refresh_agent(view);
-}
-
-static void create_codex_page(void) { create_agent_page(&ui.codex, &ui.stats.codex, &codex_copy); }
-static void create_claude_page(void) { create_agent_page(&ui.claude, &ui.stats.claude, &claude_copy); }
-
 /* Quick durations, including a Pomodoro-length focus block. */
 
 static void create_app_surfaces(void)
@@ -1787,8 +1216,8 @@ static void create_app_surfaces(void)
     ui.pins_page = buddy_pins_page_create(ui.screen);
     ui.music_page = buddy_music_app.create(ui.screen);
     ui.timer_page = buddy_timer_app.create(ui.screen);
-    create_codex_page();
-    create_claude_page();
+    ui.codex_page = buddy_codex_app.create(ui.screen);
+    ui.claude_page = buddy_claude_app.create(ui.screen);
 
     ui.chooser = kit_box(ui.screen, 0, 0, 800, 440);
     lv_obj_set_style_bg_color(ui.chooser, kit_color(C_BG), 0);
@@ -1844,25 +1273,15 @@ static void create_app_surfaces(void)
  * Objects stay in their creation order, which the compact layout relies on. */
 static void theme_layout(void)
 {
-    lv_obj_t *numbers[] = { ui.cpu.usage, ui.gpu.usage,
-        ui.codex.remaining[0], ui.codex.remaining[1], ui.claude.remaining[0], ui.claude.remaining[1] };
+    lv_obj_t *numbers[] = { ui.cpu.usage, ui.gpu.usage };
     for (unsigned i = 0; i < sizeof(numbers) / sizeof(numbers[0]); ++i) buddy_theme_numerals(numbers[i]);
     if (buddy_theme_has_mascot()) return;
     const bool compact = BOARD_DISPLAY_WIDTH < 800, tiny = BOARD_DISPLAY_HEIGHT < 400;
-    lv_obj_t *crabs[] = { ui.mascot, ui.codex.mascot, ui.claude.mascot, ui.transition_image };
+    lv_obj_t *crabs[] = { ui.mascot, ui.transition_image };
     for (unsigned i = 0; i < sizeof(crabs) / sizeof(crabs[0]); ++i) kit_visible(crabs[i], false);
     lv_obj_set_x(ui.monitor_title, compact ? 12 : 28);
     lv_obj_set_x(ui.host, compact ? 12 : 29);
     if (compact && !tiny) lv_obj_set_x(ui.status, 12);
-    if (!compact) {
-        agent_view_t *views[] = { &ui.codex, &ui.claude };
-        for (unsigned i = 0; i < 2; ++i) {
-            lv_obj_set_style_text_align(views[i]->status, LV_TEXT_ALIGN_LEFT, 0);
-            lv_obj_set_style_text_align(views[i]->age, LV_TEXT_ALIGN_LEFT, 0);
-            lv_obj_set_pos(views[i]->status, 604, 112);
-            lv_obj_set_pos(views[i]->age, 604, 164);
-        }
-    }
 }
 
 /* Cased looks: the rail's buttons wear the case's dark ink and press a shade darker; the timer
@@ -1884,8 +1303,7 @@ static void cased_footer(void)
 /* Heavy-type looks set page names and big readings below display size in the heavy weight too. */
 static void theme_headings(void)
 {
-    lv_obj_t *headings[] = { ui.monitor_title, ui.clock, ui.memory, ui.vram,
-        ui.codex.heading, ui.claude.heading };
+    lv_obj_t *headings[] = { ui.monitor_title, ui.clock, ui.memory, ui.vram };
     for (unsigned i = 0; i < sizeof(headings) / sizeof(headings[0]); ++i) buddy_theme_heading(headings[i]);
 }
 
@@ -2052,10 +1470,14 @@ void buddy_ui_init(void)
     buddy_clock_app.layout();
     buddy_music_app.layout();
     buddy_timer_app.layout();
+    buddy_codex_app.layout();
+    buddy_claude_app.layout();
     theme_layout();
     buddy_clock_app.theme();
     buddy_music_app.theme();
     buddy_timer_app.theme();
+    buddy_codex_app.theme();
+    buddy_claude_app.theme();
     cased_footer();
     theme_headings();
     select_channel(false);
@@ -2100,7 +1522,7 @@ void buddy_ui_set_connection(buddy_connection_state_t state, const char *ssid,
     ui.connection = state;
     /* Away only explains a quiet PC; it ends when Wi-Fi itself is gone. */
     if (state != BUDDY_PC_CONNECTED && state != BUDDY_PC_OFFLINE) ui.pc_away = false;
-    if (state != BUDDY_PC_CONNECTED && ui.alert_key[0]) { ui.alert_key[0] = 0; kit_visible(ui.alert.page, false); }
+    buddy_codex_app.connection(state);
     if (state == BUDDY_PROVISIONING) {
         /* Setup instructions always remain accessible, including after Clock. */
         dismiss_startup();
@@ -2248,12 +1670,12 @@ void buddy_ui_update_stats(const buddy_stats_t *stats)
     else snprintf(buf, sizeof(buf), BT(BT_U_H_U_MIN), hours, minutes);
     lv_label_set_text(ui.detail_uptime, buf);
     buddy_music_app.update(stats);
-    refresh_codex(); refresh_claude();
+    buddy_codex_app.update(stats); buddy_claude_app.update(stats);
     buddy_printer_page_update(&stats->printers, true);
     refresh_pins(stats);
     if (away_changed) refresh_connection();
     maybe_auto_app();
-    refresh_alert();
+    buddy_codex_app.update_late();
     refresh_printer_alert(app_enabled(BUDDY_APP_PRINTER) ? print_alert : BUDDY_PRINT_ALERT_NONE, alert_index);
     refresh_footer();
     refresh_visibility();
@@ -2310,7 +1732,7 @@ void buddy_ui_apply_settings(const buddy_settings_t *settings)
     if (!app_enabled(ui.active_app)) activate_app(BUDDY_APP_HOME, false);
     if (!app_enabled(BUDDY_APP_PRINTER)) hide_printer_alert();
     buddy_ui_set_weather(&ui.weather); refresh_app_cards();
-    refresh_visibility(); refresh_connection(); buddy_music_app_refresh(); refresh_codex(); refresh_claude(); refresh_home(); refresh_footer();
+    refresh_visibility(); refresh_connection(); buddy_music_app_refresh(); buddy_codex_app.refresh(); buddy_claude_app.refresh(); refresh_home(); refresh_footer();
 }
 
 bool buddy_ui_restart_safe(void)
@@ -2342,7 +1764,9 @@ void buddy_ui_begin_restart(void)
 static void raise_overlays(void)
 {
     if (ui.printer_alert.page && ui.printer_alert_id) lv_obj_move_foreground(ui.printer_alert.page);
-    if (ui.alert.page && ui.alert_key[0]) lv_obj_move_foreground(ui.alert.page);
+    for (unsigned urgency = 0; urgency < 4; ++urgency)
+        for (unsigned i = 0; i < ui.alert_count; ++i)
+            if (ui.alerts[i].urgency == urgency) lv_obj_move_foreground(ui.alerts[i].page);
     if (ui.confirm.page && ui.confirm_action != BUDDY_CONFIRM_NONE) lv_obj_move_foreground(ui.confirm.page);
     if (ui.install_page && ui.install_stage != BUDDY_INSTALL_NONE) lv_obj_move_foreground(ui.install_page);
     if (ui.case_frame) lv_obj_move_foreground(ui.case_frame);
@@ -2356,83 +1780,6 @@ static void show_overlay(lv_obj_t *page)
     ui.mascot_state = BUDDY_MASCOT_STATE_COUNT;
     lv_disp_trig_activity(NULL);
     refresh_display_power();
-}
-
-static void close_alert(void)
-{
-    /* Stays dismissed until that task stops waiting, so it can alert again next time. */
-    snprintf(ui.alert_dismissed, sizeof(ui.alert_dismissed), "%s", ui.alert_key);
-    ui.alert_key[0] = 0;
-    kit_visible(ui.alert.page, false);
-    refresh_display_power();
-}
-
-static void alert_clicked(lv_event_t *event)
-{
-    bool focus = lv_event_get_user_data(event) != NULL;
-    buddy_app_t app = ui.alert_app;
-    close_alert();
-    /* The PC brings that window forward; a refused request simply leaves it where it is. */
-    if (focus && ui.music_control_callback) ui.music_control_callback("focus", (uint32_t)app);
-}
-
-/* The first task in the order shown on the agent pages that waits for an answer. */
-static const buddy_codex_task_t *waiting_task(const buddy_codex_t *agent)
-{
-    for (uint32_t i = 0; i < agent->activity.item_count && i < 3; ++i)
-        if (strcmp(agent->activity.items[i].state, "waiting") == 0) return &agent->activity.items[i];
-    return NULL;
-}
-
-static void ago_text(char *buffer, size_t size, uint32_t seconds)
-{
-    if (seconds < 60) snprintf(buffer, size, BT(BT_LU_S_AGO), (unsigned long)seconds);
-    else if (seconds < 3600) snprintf(buffer, size, BT(BT_LU_MIN_AGO), (unsigned long)(seconds / 60));
-    else snprintf(buffer, size, BT(BT_LU_H_AGO), (unsigned long)(seconds / 3600));
-}
-
-/* Shows the alert over any app while a task waits; the first tap is the user's choice. */
-static void refresh_alert(void)
-{
-    const buddy_codex_t *agents[] = { &ui.stats.claude, &ui.stats.codex };
-    const buddy_app_t apps[] = { BUDDY_APP_CLAUDE, BUDDY_APP_CODEX };
-    const buddy_codex_task_t *task = NULL;
-    buddy_app_t app = BUDDY_APP_CLAUDE;
-    for (unsigned i = 0; !task && i < 2; ++i)
-        if (music_connected() && (task = waiting_task(agents[i])) != NULL) app = apps[i];
-    char key[sizeof(ui.alert_key)] = "";
-    if (task) snprintf(key, sizeof(key), "%d|%.63s|%.31s", (int)app, task->title, task->project);
-    if (!task || strcmp(key, ui.alert_dismissed) != 0) ui.alert_dismissed[0] = 0;
-    bool show = task && !ui.alert_dismissed[0] && ui.connection != BUDDY_PROVISIONING;
-    if (!show) {
-        if (ui.alert_key[0]) { ui.alert_key[0] = 0; kit_visible(ui.alert.page, false); refresh_display_power(); }
-        return;
-    }
-    char asked[40];
-    ago_text(asked, sizeof(asked), task->age_s);
-    if (strcmp(key, ui.alert_key) == 0) {
-        kit_set_label(ui.alert.values[ui.alert.rows - 1], asked);
-        return;
-    }
-    if (!ui.alert.page) kit_prompt_create(&ui.alert, ui.screen, alert_clicked);
-    snprintf(ui.alert_key, sizeof(ui.alert_key), "%s", key);
-    ui.alert_app = app;
-    const agent_copy_t *copy = app == BUDDY_APP_CLAUDE ? &claude_copy : &codex_copy;
-    lv_img_set_src(ui.alert.logo, copy->logo);
-    kit_visible(ui.alert.logo, true);
-    lv_label_set_text(ui.alert.eyebrow, BT(app == BUDDY_APP_CLAUDE ? BT_CLAUDE_CODE_NEEDS_YOU : BT_CODEX_NEEDS_YOU));
-    lv_obj_set_style_text_color(ui.alert.eyebrow, kit_color(copy->accent), 0);
-    lv_label_set_text(ui.alert.title, task->title[0] ? task->title : BT(BT_IT_IS_WAITING_FOR_YOUR_PERMISSION_OR_ANSWER));
-    lv_label_set_text(ui.alert.body, task->title[0] ? BT(BT_IT_IS_WAITING_FOR_YOUR_PERMISSION_OR_ANSWER) : "");
-    ui.alert.rows = 0;
-    kit_prompt_row(&ui.alert, BT(BT_PROJECT_LABEL), task->project);
-    kit_prompt_row(&ui.alert, BT(BT_ASKED_LABEL), asked);
-    lv_label_set_text(ui.alert.secondary_label, BT(BT_NOT_NOW));
-    lv_label_set_text(ui.alert.primary_label, BT(BT_SHOW_ON_PC));
-    kit_prompt_primary(ui.alert.primary, ui.alert.primary_label, copy->accent);
-    buddy_alert_scene_set(ui.alert.scene, BUDDY_ALERT_SCENE_ASK, copy->accent, NULL);
-    kit_prompt_layout(&ui.alert, false);
-    show_overlay(ui.alert.page);
 }
 
 /* ---- The print alert: a print the display watched finished, failed or paused ---- */
@@ -2696,6 +2043,7 @@ buddy_ui_state_t buddy_ui_get_state(void)
 {
     uint32_t timer_remaining_s, timer_duration_s; bool timer_running, timer_completed;
     buddy_timer_app_state(&timer_remaining_s, &timer_running, &timer_duration_s, &timer_completed);
+    buddy_agent_app_state_t codex = buddy_agent_app_state(BUDDY_APP_CODEX), claude = buddy_agent_app_state(BUDDY_APP_CLAUDE);
     return (buddy_ui_state_t) {
         .timer_remaining_s = timer_remaining_s, .timer_running = timer_running,
         .timer_duration_s = timer_duration_s, .timer_completed = timer_completed,
@@ -2716,23 +2064,19 @@ buddy_ui_state_t buddy_ui_get_state(void)
         .music_automatic = ui.music_automatic,
         .codex_running = ui.have_stats && ui.stats.codex.running,
         .claude_running = ui.have_stats && ui.stats.claude.running,
-        .codex_available = codex_has_windows(),
-        .claude_available = claude_has_windows(),
-        .codex_stale = codex_stale(),
-        .claude_stale = claude_stale(),
+        .codex_available = codex.available, .claude_available = claude.available,
+        .codex_stale = codex.stale, .claude_stale = claude.stale,
         .codex_automatic = ui.codex_automatic,
         .claude_automatic = ui.claude_automatic,
-        .codex_tasks_available = codex_tasks_available(),
-        .claude_tasks_available = claude_tasks_available(),
-        .codex_tasks_stale = codex_tasks_stale(),
-        .claude_tasks_stale = claude_tasks_stale(),
-        .codex_working_count = codex_tasks_available() ? ui.stats.codex.activity.working_count : 0,
-        .claude_working_count = claude_tasks_available() ? ui.stats.claude.activity.working_count : 0,
-        .codex_task_count = codex_tasks_available() ? ui.stats.codex.activity.total_count : 0,
-        .claude_task_count = claude_tasks_available() ? ui.stats.claude.activity.total_count : 0,
+        .codex_tasks_available = codex.tasks_available, .claude_tasks_available = claude.tasks_available,
+        .codex_tasks_stale = codex.tasks_stale, .claude_tasks_stale = claude.tasks_stale,
+        .codex_working_count = codex.tasks_available ? ui.stats.codex.activity.working_count : 0,
+        .claude_working_count = claude.tasks_available ? ui.stats.claude.activity.working_count : 0,
+        .codex_task_count = codex.tasks_available ? ui.stats.codex.activity.total_count : 0,
+        .claude_task_count = claude.tasks_available ? ui.stats.claude.activity.total_count : 0,
         .game_active = music_connected() && ui.stats.game.active,
         .pc_away = ui.pc_away,
-        .needs_you = ui.alert_key[0] != 0,
+        .needs_you = buddy_agent_app_needs_you(),
         .install_stage = ui.install_stage,
         .printer_automatic = ui.printer_automatic,
         .printer_alert = ui.printer_alert_id ? (uint32_t)ui.printer_alert_kind : 0,
@@ -2742,3 +2086,28 @@ buddy_ui_state_t buddy_ui_get_state(void)
 
 void buddy_ui_refresh_status(void) { refresh_app_cards(); }
 void buddy_ui_refresh_footer(void) { refresh_footer(); }
+
+/* App alerts: the newest showing at each urgency, stacked by urgency under approvals and installs. */
+void buddy_ui_alert_shown(lv_obj_t *page, unsigned urgency, buddy_mascot_state_t mascot)
+{
+    unsigned i = 0;
+    while (i < ui.alert_count && ui.alerts[i].page != page) ++i;
+    if (i == ui.alert_count) {
+        if (ui.alert_count >= sizeof(ui.alerts) / sizeof(ui.alerts[0])) return;
+        ++ui.alert_count;
+    }
+    ui.alerts[i].page = page; ui.alerts[i].urgency = urgency > 3 ? 3 : urgency; ui.alerts[i].mascot = mascot;
+    raise_overlays();
+    ui.mascot_state = BUDDY_MASCOT_STATE_COUNT;
+    lv_disp_trig_activity(NULL);
+    refresh_display_power();
+}
+
+void buddy_ui_alert_hidden(lv_obj_t *page)
+{
+    for (unsigned i = 0; i < ui.alert_count; ++i)
+        if (ui.alerts[i].page == page) { ui.alerts[i] = ui.alerts[--ui.alert_count]; break; }
+    refresh_display_power();
+}
+
+void buddy_ui_refresh_power(void) { refresh_display_power(); }
