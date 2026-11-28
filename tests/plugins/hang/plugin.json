@@ -1,0 +1,2 @@
+{"id": "hangtest", "name": "Hang test", "version": "1.0.0", "author": "ClawPal tests", "sources": ["hang.c"],
+ "strings": {"en": {"description": "Stops the display's UI on purpose"}}}

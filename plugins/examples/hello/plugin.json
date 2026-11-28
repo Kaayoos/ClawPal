@@ -1,0 +1,37 @@
+{
+  "id": "hello",
+  "name": "Hello",
+  "version": "1.0.0",
+  "author": "ClawPal examples",
+  "sources": ["hello.c"],
+  "icon": {
+    "boxes": [[16, 26, 68, 48, 10]],
+    "lines": [[30, 40, 30, 60], [44, 40, 44, 60], [30, 50, 44, 50], [56, 40, 56, 60], [56, 60, 70, 60], [36, 74, 64, 74]]
+  },
+  "strings": {
+    "en": {
+      "description": "An example plugin: pixels, a counter and a line from the web",
+      "taps": "taps, kept on this display",
+      "tap": "Tap",
+      "fetch": "Fetch",
+      "fetching": "Fetching...",
+      "from_github": "A line from GitHub",
+      "press_fetch": "Press Fetch for a line from the web.",
+      "offline": "No Wi-Fi right now.",
+      "failed": "Couldn't fetch a line. Try again.",
+      "status_taps": "Tapped %lu times"
+    },
+    "pl": {
+      "description": "Przykładowa wtyczka: piksele, licznik i zdanie z sieci",
+      "taps": "dotknięć, zapisanych na wyświetlaczu",
+      "tap": "Dotknij",
+      "fetch": "Pobierz",
+      "fetching": "Pobieram...",
+      "from_github": "Zdanie z GitHuba",
+      "press_fetch": "Naciśnij Pobierz, aby wczytać zdanie z sieci.",
+      "offline": "Brak Wi-Fi.",
+      "failed": "Nie udało się pobrać. Spróbuj ponownie.",
+      "status_taps": "Dotknięto %lu razy"
+    }
+  }
+}
