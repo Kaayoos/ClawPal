@@ -75,40 +75,9 @@ static void tiny_monitor(void){
     lv_obj_t *stops[]={ui.cpu.button,ui.tiles[0],ui.tiles[2],ui.chart_card,ui.game_panel};
     kit_snap_views(ui.overview,stops,sizeof(stops)/sizeof(stops[0]));
 }
-/* Media fits one screen: source and state, the track, the timeline with its times beside it,
- * transport and volume. The sliders' touch bands are narrowed so they don't overlap the transport,
- * and the bottom band holds only command feedback, so a stray swipe there changes nothing. */
-static void tiny_music_controls(void){
-    int w=BOARD_DISPLAY_WIDTH;
-    kit_small_text(ui.music_elapsed,12,80,44,18,&buddy_language_font_14);lv_obj_set_style_text_align(ui.music_elapsed,LV_TEXT_ALIGN_LEFT,0);
-    kit_place(ui.music_progress,60,86,w-120,6);
-    kit_small_text(ui.music_duration,w-56,80,44,18,&buddy_language_font_14);lv_obj_set_style_text_align(ui.music_duration,LV_TEXT_ALIGN_RIGHT,0);
-    music_transport_layout(w/2,124,40,32,30,58,112,&buddy_language_font_20,&buddy_language_font_16,&buddy_language_font_16);
-    music_volume_layout(12,160,w-24,&buddy_language_font_16);
-    lv_obj_set_size(ui.music_buttons[MUSIC_MUTE_BUTTON],36,36);lv_obj_set_pos(ui.music_buttons[MUSIC_MUTE_BUTTON],8,142);
-    lv_obj_set_ext_click_area(ui.music_progress,8);lv_obj_set_ext_click_area(ui.music_volume,8);
-    kit_small_text(ui.music_feedback,12,177,w-24,18,&buddy_language_font_14);lv_obj_set_style_text_align(ui.music_feedback,LV_TEXT_ALIGN_CENTER,0);
-}
-static void square_music_controls(void){
-    int w=BOARD_DISPLAY_WIDTH;
-    kit_place(ui.music_progress,12,214,w-24,6);kit_small_text(ui.music_elapsed,12,226,100,18,&buddy_language_font_14);kit_small_text(ui.music_duration,w-112,226,100,18,&buddy_language_font_14);
-    music_transport_layout(w/2,282,64,52,44,88,170,&buddy_language_font_24,&buddy_language_font_20,&buddy_language_font_16);
-    kit_small_text(ui.music_feedback,12,322,w-24,36,&buddy_language_font_14);
-    music_volume_layout(12,372,w-24,&buddy_language_font_16);
-}
-static void tiny_music(void){
-    int w=BOARD_DISPLAY_WIDTH;
-    kit_visible(ui.music_cover,false);kit_visible(ui.music_album,false);ui.music_title_lines=1;
-    kit_small_text(ui.music_heading,12,6,w-152,18,&buddy_language_font_14);kit_small_text(ui.music_status,w-142,6,130,18,&buddy_language_font_14);
-    kit_place(ui.music_meta,12,26,w-24,52);
-    lv_obj_set_style_text_font(ui.music_title,&buddy_language_font_20,0);lv_obj_set_style_text_font(ui.music_artist,&buddy_language_font_14,0);
-    tiny_music_controls();
-    // Lyrics fill the page above the transport; the song's name stays in the header.
-    music_lyrics_layout(w-72,3,60,22,&buddy_language_font_14);buddy_lyrics_view_place(12,28,w-24,100,&buddy_language_font_20,false);
-}
 static void compact_layout(void){
     int w=BOARD_DISPLAY_WIDTH,h=BOARD_DISPLAY_HEIGHT,body=h-44;bool tiny=h<400;
-    lv_obj_t *pages[]={ui.music_page,ui.codex.page,ui.claude.page,ui.chooser,ui.empty,ui.details};
+    lv_obj_t *pages[]={ui.codex.page,ui.claude.page,ui.chooser,ui.empty,ui.details};
     for(unsigned i=0;i<sizeof(pages)/sizeof(pages[0]);++i){kit_place(pages[i],0,0,w,body);kit_scrollable(pages[i]);kit_fit_labels(pages[i],w);}
     kit_place(ui.monitor_header,0,0,w,52);lv_obj_set_pos(ui.mascot,4,0);
     kit_small_text(ui.monitor_title,60,7,w-72,26,&buddy_language_font_20);kit_visible(ui.host,false);kit_visible(ui.date,false);kit_visible(ui.dot,false);
@@ -136,16 +105,6 @@ static void compact_layout(void){
     kit_fit_labels(ui.details,w-24);
     for(uint32_t i=0;i<lv_obj_get_child_cnt(ui.details);++i){lv_obj_t *o=lv_obj_get_child(ui.details,i);if(lv_obj_check_type(o,&lv_label_class)){lv_obj_set_style_text_font(o,&buddy_language_font_16,0);}}
     kit_place(ui.empty,12,content,w-24,body-content);kit_small_text(ui.empty_title,0,12,w-24,70,&buddy_language_font_24);kit_small_text(ui.empty_body,0,90,w-24,170,&buddy_language_font_16);kit_small_text(ui.empty_network,0,275,w-24,54,&buddy_language_font_14);
-    kit_fit_labels(ui.music_page,w);kit_visible(ui.music_logo,false);
-    if(tiny)tiny_music();
-    else{
-        kit_small_text(ui.music_heading,12,8,w-150,28,&buddy_language_font_20);kit_small_text(ui.music_status,w-142,12,130,22,&buddy_language_font_14);
-        music_cover_layout(12,48,148);kit_place(ui.music_meta,174,48,w-186,150);
-        lv_obj_set_style_text_font(ui.music_title,&buddy_language_font_24,0);lv_obj_set_style_text_font(ui.music_artist,&buddy_language_font_16,0);lv_obj_set_style_text_font(ui.music_album,&buddy_language_font_14,0);
-        square_music_controls();
-        // Lyrics fill the page above the transport.
-        music_lyrics_layout(w-100,8,88,32,&buddy_language_font_14);buddy_lyrics_view_place(12,48,w-24,272,&buddy_language_font_24,true);
-    }
     compact_agent(&ui.codex);compact_agent(&ui.claude);
     // The app chooser's grid places itself; the smallest screen fits it without a heading.
     kit_small_text(ui.chooser_title,12,10,w-24,34,&buddy_language_font_24);if(tiny)kit_visible(ui.chooser_title,false);
@@ -153,20 +112,6 @@ static void compact_layout(void){
     kit_place(ui.apps_button,0,body,100,44);kit_place(ui.details_button,100,body,w-204,44);kit_small_text(ui.details_text,0,13,w-204,24,&buddy_language_font_14);
     kit_place(ui.nav_button,w-100,body,100,44);kit_small_text(ui.nav_text,0,13,88,24,&buddy_language_font_16);
 }
-/* Lyrics on the smaller screens: the lines take the page and only the transport stays, at the
- * bottom. The timeline, volume, shuffle and repeat come back when lyrics close (refresh_music
- * keeps the toggles hidden meanwhile). */
-static void music_focus_layout(bool focus){
-    int w=BOARD_DISPLAY_WIDTH;bool tiny=BOARD_DISPLAY_HEIGHT<400;
-    kit_visible(ui.music_progress,!focus);kit_visible(ui.music_elapsed,!focus);kit_visible(ui.music_duration,!focus);
-    if(!focus){if(tiny)tiny_music_controls();else square_music_controls();return;}
-    lv_obj_scroll_to_y(ui.music_page,0,LV_ANIM_OFF);
-    if(tiny){music_transport_layout(w/2,172,40,32,30,58,112,&buddy_language_font_20,&buddy_language_font_16,&buddy_language_font_16);
-        kit_small_text(ui.music_feedback,12,130,w-24,18,&buddy_language_font_14);}
-    else{music_transport_layout(w/2,396,64,52,44,88,170,&buddy_language_font_24,&buddy_language_font_20,&buddy_language_font_16);
-        kit_small_text(ui.music_feedback,12,326,w-24,36,&buddy_language_font_14);}
-}
 #else
 static void compact_layout(void){}
-static void music_focus_layout(bool focus){(void)focus;}
 #endif

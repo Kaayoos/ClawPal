@@ -87,6 +87,9 @@ typedef struct buddy_app_def {
     void (*connection)(buddy_connection_state_t state);
     /* About every 300 ms, whether or not the app is open. */
     void (*tick)(void);
+    /* Later in the same heartbeat, once the shell has settled which app is open: live
+     * indicators such as Media's equalizer. */
+    void (*animate)(void);
     /* The clock ticked over (buddy_ui_env()->time_text) or the weather changed. */
     void (*time_changed)(void);
     void (*weather_changed)(const buddy_weather_t *weather);
