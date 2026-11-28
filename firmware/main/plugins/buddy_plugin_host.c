@@ -121,7 +121,7 @@ static void unload(unsigned slot)
     for (unsigned i = 0; i < PLUGIN_TIMERS; ++i) if (s->timers[i]) { lv_timer_del(s->timers[i]); s->timers[i] = NULL; }
     for (unsigned i = 0; i < PLUGIN_ANIMS; ++i) if (s->anims[i].var) { lv_anim_del(s->anims[i].var, s->anims[i].exec); s->anims[i].var = NULL; }
     if (s->page) lv_obj_clean(s->page);
-    ++s->http_generation;
+    s->http_generation = 0;
     s->http_busy = false;
     bp_unload(s->elf);
     bp_running(-1, NULL);
@@ -817,7 +817,10 @@ int cp_http_get(const char *url, size_t max_bytes, cp_http_done_t done, void *us
     s->http_done = done;
     s->http_user = user;
     s->http_busy = true;
-    int started = bp_http_get((unsigned)slot, ++s->http_generation, url, max_bytes);
+    /* Unique across slots and reloads, so a late reply never reaches a plugin that didn't ask. */
+    static uint32_t requests;
+    s->http_generation = ++requests ? requests : ++requests;
+    int started = bp_http_get((unsigned)slot, s->http_generation, url, max_bytes);
     if (started < 0) s->http_busy = false;
     return started;
 }

@@ -264,6 +264,10 @@ answers `404`, and the PC app then stops using it for that connection.
 | `GET /health` | – | Connection state, current app, timer, weather cache, memory and last reset |
 | `GET /snapshot` | – | The screen as raw RGB565 little-endian (`X-Width`, `X-Height`) |
 | `GET /coredump` | – | The last crash's core dump, for `idf.py coredump-info` |
+| `GET /plugins` | – | The plugin API version, slots and installed plugins. See [Plugins](#plugins) |
+| `POST /plugin?offset=N&total=T` | one chunk of a plugin package, at most 32768 bytes | Uploads a plugin, in order; the last chunk installs it |
+| `POST /plugin-remove` | `{"id":"hello"}` | Removes a plugin and everything it kept |
+| `POST /plugin-open` | `{"id":"hello"}` | Opens a plugin's app; an untrusted one shows its Trust prompt |
 
 `/wifi` and `/firmware` answer `403` with `X-ClawPal-Confirm: required` without a fresh
 approval. One approval allows one request within two minutes. Someone has to be at the
@@ -367,6 +371,42 @@ to object. See [ARCHITECTURE.md](ARCHITECTURE.md#screen-pin).
 
 Older displays ignore `pins` and answer `404` to `/pin`; the PC app then stops sending pictures for that
 connection. Older PC apps send no `pins`, and the display offers no Pins app.
+
+## Plugins
+
+Native plugins ([PLUGINS.md](PLUGINS.md)) are installed over the same signed HTTP. Firmware
+without plugins answers `404`.
+
+`GET /plugins`:
+
+```json
+{"api":"1.0","slots":6,"max_package":258048,"developer":false,"plugins":[
+ {"id":"hello","name":"Hello","version":"1.0.0","api":"1.0","slot":2,"size":6968,"sha256":"b380…",
+  "verified":false,"trusted":true,"state":"running","error":"ok","missing":""}]}
+```
+
+`state` is `ready`, `running`, `untrusted` (waiting for a Trust tap), `off` (turned off after a
+crash) or `refused` (`error` and `missing` say why). Unknown fields may be added.
+
+An upload sends the package in order, one request per chunk: `POST /plugin?offset=0&total=T`
+with the first bytes, then the next offset, until `offset + length == total`. The query is part
+of the signed path, and each chunk's body is checked against its signed hash.
+
+- The first chunk must hold the whole package header and manifest. The display checks them and
+  the API version before it writes anything, and starts over from any earlier unfinished upload.
+- A chunk is at most 32768 bytes; a package at most 258048. A chunk out of order, repeated, past
+  the total or with a different total is refused.
+- The last chunk makes the display check the ELF's SHA-256 against the manifest and any catalog
+  signature, then install it. It answers
+  `{"status":"installed","id":"hello","slot":2,"verified":false,"trusted":false,"sha256":"…"}`;
+  earlier chunks answer `{"status":"receiving","received":N}`.
+- Refusals are `409` with `{"error":"…"}`: `not_a_package`, `too_large`, `bad_manifest`,
+  `api_major`, `api_newer`, `hash_mismatch`, `upload_order` or `no_free_slot`; `storage` is a
+  `500`.
+
+Nothing on the network can trust a plugin: an unverified one runs only after a tap on the
+display, and `/plugin-open` merely shows the prompt. Removing needs no tap, like the PC's other
+changes to what the display shows.
 
 ## Building a hardware mod
 
