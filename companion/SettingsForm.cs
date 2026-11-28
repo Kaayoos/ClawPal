@@ -319,6 +319,75 @@ internal sealed partial class SettingsForm : ClawWindow
             else options.Dispose();
         }
         p.Add(Note(L.Text("turning_an_app_off_also_removes_its_home_shortcut")));
+        PluginsSection(p);
+    }
+    /* Native plugins (docs/PLUGINS.md): what the display has, Install from a file and Remove. */
+    private void PluginsSection(ClawStack p)
+    {
+        var section = p.Add(new ClawSection(L.Text("plugins_section"), L.Text("plugins_note")));
+        var list = section.Add(new ClawStack() { Gap = 10 });
+        var install = new ClawButton() { Text = L.Text("plugin_install_button") };
+        section.Add(Row(0, (install, 260)));
+        var client = new PluginClient(config);
+        async Task Load()
+        {
+            if (preview) { list.Controls.Clear(); list.Add(Note(L.Text("plugins_none"))); return; }
+            try
+            {
+                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+                var plugins = await client.ListAsync(timeout.Token);
+                if (list.IsDisposed) return;
+                list.SuspendLayout(); list.Controls.Clear();
+                if (plugins.Count == 0) list.Add(Note(L.Text("plugins_none")));
+                foreach (var plugin in plugins)
+                {
+                    var remove = new ClawButton() { Text = L.Text("plugin_remove_button") };
+                    var text = Column(Caption($"{plugin.Name} {plugin.Version}"),
+                        Note($"{PluginClient.StateText(plugin)} · {L.Text(plugin.Verified ? "plugin_verified" : "plugin_unverified")}"));
+                    list.Add(Row(0, (text, 420), (remove, 140)));
+                    remove.Click += async (_, _) =>
+                    {
+                        if (MessageBox.Show(this, L.Text("plugin_remove_confirm", plugin.Name), L.Text("plugins_section"), MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+                        remove.Enabled = false;
+                        try { using var t = new CancellationTokenSource(TimeSpan.FromSeconds(20)); await client.RemoveAsync(plugin.Id, t.Token); status.Text = L.Text("plugin_removed", plugin.Name); }
+                        catch (Exception e) { status.Text = e.Message; SetMoment("error"); }
+                        await Load();
+                    };
+                }
+                list.ResumeLayout();
+            }
+            catch (Exception e) when (e is IOException or HttpRequestException or NotSupportedException or OperationCanceledException or JsonException)
+            {
+                if (list.IsDisposed) return;
+                list.Controls.Clear(); list.Add(Note(e is NotSupportedException ? e.Message : L.Text("plugin_display_offline")));
+            }
+        }
+        install.Click += async (_, _) =>
+        {
+            using var dialog = new OpenFileDialog { Title = L.Text("plugin_choose_title"), Filter = L.Text("plugin_filter") };
+            if (dialog.ShowDialog(this) != DialogResult.OK) return;
+            PluginPackage package;
+            try { package = PluginClient.Read(File.ReadAllBytes(dialog.FileName)); }
+            catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException) { status.Text = e.Message; SetMoment("error"); return; }
+            /* A catalog signature still has to check out on the display; until then this is the
+             * honest description of what installing does. */
+            var question = package.Signed ? L.Text("plugin_signed_confirm", package.Name, package.Version, package.Author)
+                                          : L.Text("plugin_unverified_warning", package.Name, package.Version, package.Author);
+            if (MessageBox.Show(this, question, L.Text("plugins_section"), MessageBoxButtons.YesNo, package.Signed ? MessageBoxIcon.Question : MessageBoxIcon.Warning,
+                    MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+            install.Enabled = false; SetMoment("working");
+            try
+            {
+                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(120));
+                var (verified, trusted) = await client.InstallAsync(package, percent => status.Text = L.Text("plugin_installing", percent), timeout.Token);
+                status.Text = trusted ? L.Text("plugin_installed", package.Name) : L.Text("plugin_installed_trust_on_display", package.Name);
+                SetMoment("happy");
+            }
+            catch (Exception e) when (e is IOException or HttpRequestException or NotSupportedException or OperationCanceledException or JsonException) { status.Text = e.Message; SetMoment("error"); }
+            finally { if (!install.IsDisposed) install.Enabled = true; }
+            await Load();
+        };
+        _ = Load();
     }
     private sealed record DeckSize(int Tiles) { public override string ToString() => L.Text("n_tiles", Tiles); }
     /* The deck as the display shows it, beside everything about the chosen tile. */
