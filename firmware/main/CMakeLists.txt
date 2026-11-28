@@ -1,5 +1,6 @@
-# Each display app keeps its files in apps/<name>/; a new folder there needs no change here.
-file(GLOB BUDDY_APP_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_LIST_DIR}/apps/*/*.c")
+# Each display app keeps its files in apps/<name>/; a new folder there needs no change here, only
+# a fresh configure (scripts/new-app.py touches this file so the next build re-reads the folders).
+file(GLOB BUDDY_APP_SOURCES "${CMAKE_CURRENT_LIST_DIR}/apps/*/*.c")
 file(GLOB BUDDY_APP_FOLDERS LIST_DIRECTORIES true "${CMAKE_CURRENT_LIST_DIR}/apps/*")
 set(BUDDY_APP_INCLUDES)
 foreach(folder ${BUDDY_APP_FOLDERS})

@@ -139,7 +139,7 @@ static void dismiss_startup(void)
     lv_img_cache_invalidate_src(&ui.startup_frame);
 }
 
-static buddy_settings_t view_settings = {.enabled_apps = 1023, .weather_enabled = true, .dim_behavior = 1, .dim_after_seconds = 60, .dim_brightness = 40, .night_enabled = true, .night_start = 1, .night_end = 10, .offline_app = 1};
+static buddy_settings_t view_settings = {.apps_off = "printer,pins", .offline_app = "clock", .weather_enabled = true, .dim_behavior = 1, .dim_after_seconds = 60, .dim_brightness = 40, .night_enabled = true, .night_start = 1, .night_end = 10};
 
 const buddy_app_env_t *buddy_ui_env(void)
 {
@@ -178,9 +178,17 @@ static buddy_app_t setup_app(void)
 static bool app_enabled(buddy_app_t app)
 {
     const buddy_app_def_t *def = made(app);
-    return def && ((def->flags & BUDDY_APP_ALWAYS) || buddy_settings_app_on(&view_settings, app));
+    return def && ((def->flags & BUDDY_APP_ALWAYS) || buddy_settings_app_on(&view_settings, def->key));
 }
 bool buddy_ui_app_enabled(unsigned id) { return app_enabled((buddy_app_t)id); }
+
+/* The app chosen for while the PC is away, or Home when it is off or cannot be shown then. */
+static buddy_app_t offline_app(const buddy_settings_t *settings)
+{
+    const buddy_app_def_t *def = buddy_apps_find_key(settings->offline_app);
+    if (!def || !(def->flags & BUDDY_APP_OFFLINE) || !made(def->id) || !buddy_settings_app_on(settings, def->key)) return BUDDY_APP_HOME;
+    return (buddy_app_t)def->id;
+}
 
 bool buddy_ui_screen_held(void)
 {
@@ -682,8 +690,7 @@ static void maybe_auto_app(void)
         activate_app(preferred_connected_app(), true);
     } else if (!fresh_pc && !ui.offline_handled && age >= CLOCK_DELAY_MS) {
         ui.offline_handled = true;
-        buddy_app_t destination = (buddy_app_t)view_settings.offline_app;
-        if (!app_enabled(destination)) destination = BUDDY_APP_HOME;
+        buddy_app_t destination = offline_app(&view_settings);
         activate_app(destination, true);
     } else if (fresh_pc) {
         for (unsigned k = 0; k < ui.auto_count; ++k) {
@@ -1085,11 +1092,11 @@ bool buddy_ui_select_app(buddy_app_t app)
 
 void buddy_ui_apply_settings(const buddy_settings_t *settings)
 {
-    bool changed_offline = view_settings.offline_app != settings->offline_app;
+    bool changed_offline = strcmp(view_settings.offline_app, settings->offline_app) != 0;
     view_settings = *settings;
     buddy_language_set(settings->language);
     if (!ui.screen) return;
-    if (changed_offline && ui.offline_automatic) activate_app((buddy_app_t)settings->offline_app, true);
+    if (changed_offline && ui.offline_automatic) activate_app(offline_app(settings), true);
     EACH_APP(def) if (def->settings) def->settings(settings, app_enabled((buddy_app_t)def->id));
     if (!app_enabled(ui.active_app)) activate_app(BUDDY_APP_HOME, false);
     buddy_ui_set_weather(&ui.weather); refresh_app_cards();

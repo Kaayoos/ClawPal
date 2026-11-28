@@ -109,14 +109,14 @@ static void weather_task(void *argument)
     for (;;) {
         buddy_settings_t settings = buddy_settings_get();
         if (previous.revision == 0 || settings.latitude != previous.latitude || settings.longitude != previous.longitude ||
-            settings.weather_enabled != previous.weather_enabled || ((settings.enabled_apps ^ previous.enabled_apps) & 64) || strcmp(settings.city, previous.city)) {
+            settings.weather_enabled != previous.weather_enabled || buddy_settings_app_on(&settings, "weather") != buddy_settings_app_on(&previous, "weather") || strcmp(settings.city, previous.city)) {
             snprintf(weather_url, sizeof(weather_url), "https://api.open-meteo.com/v1/forecast?latitude=%.6f&longitude=%.6f&current=temperature_2m,weather_code,is_day,apparent_temperature,relative_humidity_2m,wind_speed_10m,precipitation&hourly=temperature_2m,weather_code,precipitation_probability,is_day&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&forecast_hours=25&forecast_days=5&timezone=auto&temperature_unit=celsius&wind_speed_unit=kmh&precipitation_unit=mm&timeformat=unixtime", settings.latitude, settings.longitude);
             xSemaphoreTake(weather_lock, portMAX_DELAY); memset(&cached, 0, sizeof(cached)); received_us = 0; xSemaphoreGive(weather_lock);
             next_fetch_us = 0;
         }
         previous = settings;
         /* Time is needed for TLS verification, independently of the paired PC. */
-        if ((settings.weather_enabled || (settings.enabled_apps & 64)) && wifi_ready() && time(NULL) >= 1700000000 && esp_timer_get_time() >= next_fetch_us) {
+        if ((settings.weather_enabled || buddy_settings_app_on(&settings, "weather")) && wifi_ready() && time(NULL) >= 1700000000 && esp_timer_get_time() >= next_fetch_us) {
             buddy_weather_t reading;
             fetch_diagnostic_t diagnostic;
             bool success = fetch_weather(&reading, &diagnostic);

@@ -28,6 +28,7 @@ static void check(bool value, const char *name)
 #include "test_printers.c"
 #include "test_lyrics.c"
 #include "test_pins.c"
+#include "test_settings_keys.c"
 
 /* `look` holds the schema 7 theme fields, or nothing for older payloads. */
 static bool settings_look(const char *city, const char *timezone, int schema, int apps, const char *look, buddy_settings_t *out)
@@ -66,7 +67,7 @@ static void settings_checks(void)
     check(!settings("Warsaw", "UTC0;rm", 6, 255, NULL), "time zone outside the POSIX character set is rejected");
     check(!settings("", "UTC0", 6, 255, NULL), "empty city is rejected");
     check(!settings("Warsaw", "UTC0", 6, 255 & ~32, NULL), "Home app cannot be disabled");
-    check(!settings("Warsaw", "UTC0", 14, 4095, NULL), "unknown settings schema is rejected");
+    check(!settings("Warsaw", "UTC0", 15, 4095, NULL), "unknown settings schema is rejected");
     check(settings("Warsaw", "UTC0", 12, 2047, &parsed) && !parsed.hide_frame, "schema 12 settings keep the frame by default");
     check(!settings_look("Warsaw", "UTC0", 12, 2047, "\"theme\":\"crabv2\",\"accent\":\"champagne\",\"show_version\":false,", NULL), "schema 12 says whether the frame is hidden");
     check(!settings_look("Warsaw", "UTC0", 12, 2047, "\"theme\":\"crabv2\",\"accent\":\"champagne\",\"show_version\":false,\"hide_frame\":1,", NULL), "the frame choice is a boolean");
@@ -84,21 +85,21 @@ static void settings_checks(void)
     cJSON *cased = buddy_settings_json(&parsed); buddy_settings_t back = {0};
     check(cased && buddy_settings_parse(cased, &back) && back.theme == BUDDY_THEME_CRASTUDIO, "a cased look round-trips");
     cJSON_Delete(cased);
-    check(settings("Warsaw", "UTC0", 9, 1023, &parsed) && (parsed.enabled_apps & 512) && !parsed.show_version, "schema 9 settings carry the Audio app");
-    check(settings("Warsaw", "UTC0", 9, 511, &parsed) && !(parsed.enabled_apps & 512), "schema 9 settings can turn Audio off");
+    check(settings("Warsaw", "UTC0", 9, 1023, &parsed) && buddy_settings_app_on(&parsed, "audio") && !parsed.show_version, "schema 9 settings carry the Audio app");
+    check(settings("Warsaw", "UTC0", 9, 511, &parsed) && !buddy_settings_app_on(&parsed, "audio"), "schema 9 settings can turn Audio off");
     check(!settings("Warsaw", "UTC0", 9, 2047, NULL), "schema 9 settings cannot name an eleventh app");
-    check(settings("Warsaw", "UTC0", 8, 511, &parsed) && (parsed.enabled_apps & 512) && !parsed.show_version, "older settings gain Audio and hide the version");
+    check(settings("Warsaw", "UTC0", 8, 511, &parsed) && buddy_settings_app_on(&parsed, "audio") && !parsed.show_version, "older settings gain Audio and hide the version");
     check(!settings_look("Warsaw", "UTC0", 9, 1023, "\"theme\":\"crab\",\"accent\":\"champagne\",", NULL), "schema 9 says whether Home shows the version");
     check(!settings_look("Warsaw", "UTC0", 9, 1023, "\"theme\":\"crab\",\"accent\":\"champagne\",\"show_version\":1,", NULL), "the version choice is a boolean");
     check(settings_look("Warsaw", "UTC0", 9, 1023, "\"theme\":\"crab\",\"accent\":\"champagne\",\"show_version\":true,", &parsed) && parsed.show_version,
           "Home can show the version");
     cJSON *shown = buddy_settings_json(&parsed); buddy_settings_t again = {0};
-    check(shown && buddy_settings_parse(shown, &again) && again.show_version && (again.enabled_apps & 512), "the version choice round-trips");
+    check(shown && buddy_settings_parse(shown, &again) && again.show_version && buddy_settings_app_on(&again, "audio"), "the version choice round-trips");
     cJSON_Delete(shown);
-    check(settings("Warsaw", "UTC0", 8, 511, &parsed) && (parsed.enabled_apps & 256), "schema 8 settings carry the Shortcuts app");
-    check(settings("Warsaw", "UTC0", 8, 255, &parsed) && !(parsed.enabled_apps & 256), "schema 8 settings can turn Shortcuts off");
+    check(settings("Warsaw", "UTC0", 8, 511, &parsed) && buddy_settings_app_on(&parsed, "shortcuts"), "schema 8 settings carry the Shortcuts app");
+    check(settings("Warsaw", "UTC0", 8, 255, &parsed) && !buddy_settings_app_on(&parsed, "shortcuts"), "schema 8 settings can turn Shortcuts off");
     check(!settings("Warsaw", "UTC0", 7, 511, NULL), "schema 7 settings cannot name a ninth app");
-    check(settings("Warsaw", "UTC0", 7, 255, &parsed) && (parsed.enabled_apps & 256), "older settings gain the Shortcuts app");
+    check(settings("Warsaw", "UTC0", 7, 255, &parsed) && buddy_settings_app_on(&parsed, "shortcuts"), "older settings gain the Shortcuts app");
     check(!settings("Warsaw", "UTC0", 8, 1023, NULL), "apps beyond Shortcuts are rejected");
     check(settings("Warsaw", "UTC0", 6, 255, &parsed) && parsed.theme == BUDDY_THEME_CRAB && parsed.accent == BUDDY_ACCENT_CHAMPAGNE,
           "schema 6 settings keep the crab theme");
@@ -115,7 +116,7 @@ static void settings_checks(void)
     cJSON_Delete(saved);
     check(settings_look("Warsaw", "UTC0", 7, 255, "\"theme\":\"studio\",\"accent\":\"teal\",", &parsed) && parsed.accent == BUDDY_ACCENT_TEAL,
           "every accent in themes.json is accepted by name");
-    check(settings("Warsaw", "UTC0", 2, 63, &parsed) && (parsed.enabled_apps & 64) && (parsed.enabled_apps & 128),
+    check(settings("Warsaw", "UTC0", 2, 63, &parsed) && buddy_settings_app_on(&parsed, "weather") && buddy_settings_app_on(&parsed, "claude"),
           "schema 2 settings gain the Weather and Claude apps");
     cJSON *root = cJSON_Parse("[1,2,3]");
     check(!buddy_settings_parse(root, &parsed), "non-object settings are rejected");
@@ -206,6 +207,7 @@ int main(int argc, char **argv)
     auth_checks();
     lyrics_checks();
     pins_settings_checks();
+    key_settings_checks();
     pins_telemetry_checks();
     pin_jpeg_checks();
     telemetry_fuzz(argc > 1 ? (unsigned)strtoul(argv[1], NULL, 10) : 200000);

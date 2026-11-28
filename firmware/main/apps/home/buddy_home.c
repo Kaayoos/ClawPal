@@ -378,9 +378,10 @@ void buddy_home_apply_settings(const buddy_settings_t *settings)
     const bool tiny = BOARD_DISPLAY_HEIGHT < 400;
     int shown = 0;
     for (unsigned i = 0; i < settings->home_count; ++i) {
-        unsigned app = settings->home_order[i];
-        const buddy_app_def_t *def = buddy_apps_find(app);
-        if (!def || !home.rows[app] || (def->flags & BUDDY_APP_ALWAYS) || !buddy_settings_app_on(settings, app)) continue;
+        /* Keys of apps this display does not have are kept in settings but have no row. */
+        const buddy_app_def_t *def = buddy_apps_find_key(settings->home_order[i]);
+        if (!def || def->id >= BUDDY_APPS_MAX || !home.rows[def->id] || (def->flags & BUDDY_APP_ALWAYS) || !buddy_settings_app_on(settings, def->key)) continue;
+        unsigned app = def->id;
         lv_obj_t *row = home.rows[app];
         /* The smallest screen packs the rows it shows, 64 px apart. */
         lv_obj_set_y(row,tiny?(home.rows_top?home.rows_top:132)+shown*64:BOARD_DISPLAY_WIDTH<800?(home.rows_top?home.rows_top:228)+(int)i*76:(settings->home_count > 4 ? 49 + (int)i * 76 : 67 + (int)i * 89));
