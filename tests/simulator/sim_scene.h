@@ -20,6 +20,8 @@ void sim_save(const char *name);
 bool sim_shows(const char *text);
 /* Taps the control labelled `text`. */
 void sim_tap(const char *text);
+/* The same on a full-screen prompt, whose buttons may sit where the footer is. */
+void sim_tap_overlay(const char *text);
 /* The screen's width: 800, 480 or 320. */
 int sim_width(void);
 

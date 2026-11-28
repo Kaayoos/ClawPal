@@ -938,6 +938,7 @@ void sim_live(double ms){live(ms);}
 void sim_save(const char *name){save_frame(name);}
 bool sim_shows(const char *text){return find_label(lv_scr_act(),text)!=NULL;}
 void sim_tap(const char *text){tap_label(text);}
+void sim_tap_overlay(const char *text){tap_overlay_label(text);}
 int sim_width(void){return W;}
 bool sim_open(const char *key){
     const buddy_app_def_t *app=buddy_apps_find_key(key);
