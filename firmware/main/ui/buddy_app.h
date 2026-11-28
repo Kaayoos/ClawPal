@@ -36,6 +36,10 @@
 #define BUDDY_APP_OFFLINE     2u
 /* Always on and always first in the Apps menu; it cannot be switched off (Home only). */
 #define BUDDY_APP_ALWAYS      4u
+/* The only app while the display waits for Wi-Fi setup; it explains what to do (PC Monitor). */
+#define BUDDY_APP_SETUP       8u
+/* Home's footer button opens this app instead of Home (the Clock). */
+#define BUDDY_APP_FROM_HOME   16u
 
 /* A line-art icon on a 100 x 100 grid, scaled to the icon's size. */
 typedef struct {
@@ -64,7 +68,7 @@ typedef struct buddy_app_def {
     void (*icon)(buddy_icon_pen_t *pen);
     void (*icon_made)(lv_obj_t *icon, int size);
     /* Home's row may draw something live instead of the icon (Weather's current conditions). */
-    void (*home_icon)(lv_obj_t *box, int size);
+    lv_obj_t *(*home_icon)(lv_obj_t *box, int size);
 
     /* Builds the page on `screen`, hidden. Called once at start, in list order. */
     lv_obj_t *(*create)(lv_obj_t *screen);
@@ -77,6 +81,8 @@ typedef struct buddy_app_def {
     void (*show)(bool shown);
     /* The page just opened: play its entrance. NULL slides the page in. */
     void (*enter)(void);
+    /* The app was opened, by hand or by itself, even if it was open already. */
+    void (*opened)(void);
     /* Stop any entrance still playing (another app is opening). */
     void (*settle)(void);
     /* Someone can see the page: it is open, the menu is closed and the screen is lit. */
@@ -131,7 +137,7 @@ typedef struct buddy_app_def {
      * timer pill shares the footer. Return BUDDY_FOOTER_* flags. */
     unsigned (*footer)(char *buffer, size_t size, bool chip);
     /* A button on the footer's left beside Apps (PC Monitor's Details). */
-    const char *(*footer_button)(void);
+    const char *(*footer_button)(bool *on);
     void (*footer_clicked)(void);
     /* A pill in the footer while other apps are open (the running Timer). `chip_create` runs once
      * after the footer exists; `chip` returns whether the pill shows, given whether it may. */
@@ -157,6 +163,7 @@ typedef struct {
     bool have_stats;          /* at least one frame since start */
     bool pc_away;             /* the PC is locked or asleep */
     bool menu_open;
+    bool startup;             /* the start screen is still up */
     buddy_app_t active_app;
     bool opened_offline;      /* the open app opened by itself because the PC went quiet */
     uint32_t last_stats_tick; /* lv_tick of the last frame */
@@ -164,9 +171,17 @@ typedef struct {
     const buddy_settings_t *settings; /* what the display shows now */
     const buddy_weather_t *weather;
     const char *time_text, *date_text; /* the header clock, "--:--" until the time is known */
+    const char *ssid, *ip, *message;   /* Wi-Fi, the display's address and the network's last word */
     buddy_music_control_callback_t send;
 } buddy_app_env_t;
 const buddy_app_env_t *buddy_ui_env(void);
+/* The shell's own part of buddy_ui_get_state() (ui/buddy_ui_state.c adds the apps' part). */
+typedef struct {
+    uint32_t active_app, display_idle_ms, last_stats_age_ms, install_stage;
+    bool automatic, offline_automatic, screen_dimmed, screen_off, night_hours, menu_open, transition_active;
+    bool has_stats, auto_open_apps, pc_away;
+} buddy_ui_shell_state_t;
+void buddy_ui_shell_state(buddy_ui_shell_state_t *state);
 /* A connected PC whose last frame is under 30 seconds old. */
 bool buddy_ui_pc_fresh(void);
 bool buddy_ui_app_enabled(unsigned id);
@@ -180,8 +195,6 @@ bool buddy_ui_screen_held(void);
 void buddy_ui_refresh_status(void);
 void buddy_ui_refresh_footer(void);
 void buddy_ui_refresh_power(void);
-/* The heartbeat's crab-frame refresh for apps whose crab changes outside the heartbeat. */
-void buddy_ui_refresh_crab(void);
 
 /* ---- Full-screen alerts an app raises over everything (prompt kit, buddy_ui_kit.h) ---- */
 /* Higher urgency stacks above lower; approvals and installs stay above every app alert. */

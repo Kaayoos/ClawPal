@@ -34,10 +34,10 @@ def main():
     sources = [HERE / "test_parsers.c", MAIN / "settings/buddy_settings.c", MAIN / "ui/buddy_theme_data.c",
                MAIN / "weather/buddy_weather_parse.c",
                MAIN / "network/buddy_telemetry_parse.c", MAIN / "network/buddy_auth.c",
-               MAIN / "network/buddy_shortcuts_parse.c", MAIN / "network/buddy_lyrics_parse.c", MAIN / "network/buddy_pin_jpeg.c", MAIN / "ui/buddy_shortcut_data.c", MAIN / "ui/buddy_printer_watch.c",
+               MAIN / "network/buddy_shortcuts_parse.c", MAIN / "network/buddy_lyrics_parse.c", MAIN / "network/buddy_pin_jpeg.c", MAIN / "ui/buddy_shortcut_data.c", MAIN / "apps/printer/buddy_printer_watch.c",
                args.cjson / "cJSON.c"]
     includes = [HERE / "shim", args.cjson, MAIN / "settings", MAIN / "weather", MAIN / "language", MAIN / "ui",
-                MAIN / "network", MAIN / "include"]
+                MAIN / "network", MAIN / "include", *sorted(p for p in (MAIN / "apps").iterdir() if p.is_dir())]
     with tempfile.TemporaryDirectory() as out:
         exe = pathlib.Path(out) / "firmware_parsers"
         command = [*compiler(), "-std=gnu17", "-O1", "-Wall", "-fsanitize=undefined", "-fno-sanitize-recover=all",

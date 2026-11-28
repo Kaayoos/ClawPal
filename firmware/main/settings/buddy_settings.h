@@ -33,3 +33,8 @@ cJSON *buddy_settings_json(const buddy_settings_t *settings);
 esp_err_t buddy_settings_save(const buddy_settings_t *settings);
 /* The UI is built once per boot, so a different look needs a restart. */
 bool buddy_settings_restart_needed(const buddy_settings_t *settings);
+/* Whether the user left the app with this number switched on. */
+static inline bool buddy_settings_app_on(const buddy_settings_t *settings, unsigned app)
+{
+    return app < 16 && (settings->enabled_apps & (1U << app)) != 0;
+}

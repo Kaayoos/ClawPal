@@ -61,6 +61,7 @@ static void refresh_music(void);
 static void music_lyrics_style(void);
 static void music_focus_layout(bool focus);
 static void set_music_feedback(const char *message, bool error);
+static void set_spotify(bool spotify);
 
 
 /* Whether Spotify offers a control right now, ignoring any command in flight. */
@@ -283,7 +284,7 @@ static void refresh_music(void)
     if (offered && music->lyrics.auto_open) music_lyrics_auto(music);
     /* Any Windows player can fill this page; only Spotify gets its logo. */
     bool spotify = strcmp(music->source, "Spotify") == 0;
-    buddy_app_icons_set_spotify(live && spotify);
+    set_spotify(live && spotify);
     kit_set_label(mu.heading, live && music->source[0] ? music->source : BT(BT_MUSIC));
     if (BOARD_DISPLAY_WIDTH >= 800) {
         kit_visible(mu.logo, live && spotify);
@@ -845,10 +846,41 @@ static unsigned footer(char *buffer, size_t size, bool chip)
 
 static void sender(buddy_music_control_callback_t send) { (void)send; refresh_music(); }
 
+/* Media icons wear Spotify's logo only while Spotify is the player; any other player gets the line icon. */
+static lv_obj_t *media_icons[4];
+static bool media_spotify;
+
+static void set_spotify(bool spotify)
+{
+    if(spotify==media_spotify)return;
+    media_spotify=spotify;
+    for(unsigned i=0;i<sizeof(media_icons)/sizeof(media_icons[0]);++i){
+        if(!media_icons[i])continue;
+        lv_obj_t *image=lv_obj_get_child(media_icons[i],0);
+        if(spotify)lv_obj_clear_flag(image,LV_OBJ_FLAG_HIDDEN);else lv_obj_add_flag(image,LV_OBJ_FLAG_HIDDEN);
+        lv_obj_invalidate(media_icons[i]);
+    }
+}
+
+/* A play mark in a rounded frame, nudged right so the triangle looks centred. */
+static void icon(buddy_icon_pen_t *pen)
+{
+    if (media_spotify) return;
+    buddy_icon_box(pen, 13, 17, 74, 66, pen->size / 6);
+    buddy_icon_line(pen, 43, 36, 43, 64); buddy_icon_line(pen, 43, 36, 64, 50); buddy_icon_line(pen, 43, 64, 64, 50);
+}
+
+static void icon_made(lv_obj_t *made, int size)
+{
+    lv_obj_t *spotify=buddy_app_icon_logo(made,&buddy_logo_spotify,size);if(!media_spotify)lv_obj_add_flag(spotify,LV_OBJ_FLAG_HIDDEN);
+    for(unsigned i=0;i<sizeof(media_icons)/sizeof(media_icons[0]);++i)if(!media_icons[i]){media_icons[i]=made;break;}
+}
+
 const buddy_app_def_t buddy_music_app = {
     .id = BUDDY_APP_MUSIC, .key = "music",
     .name = BT_MUSIC, .short_name = BT_MUSIC_SHORT, .description = BT_SPOTIFY_PLAYBACK,
     .sizes = BUDDY_APP_SIZE_ALL, .flags = BUDDY_APP_YIELDS | BUDDY_APP_OFFLINE, .auto_rank = 4,
+    .icon = icon, .icon_made = icon_made,
     .create = create, .layout = layout, .theme = theme, .show = show,
     .update = update, .connection = connection, .tick = tick, .animate = animate, .sender = sender,
     .status = status, .wants_screen = wants_screen, .auto_open = auto_open,

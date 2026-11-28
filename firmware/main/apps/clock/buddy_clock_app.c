@@ -187,7 +187,7 @@ static void clock_icon(buddy_icon_pen_t *pen)
 const buddy_app_def_t buddy_clock_app = {
     .id = BUDDY_APP_CLOCK, .key = "clock",
     .name = BT_CLOCK, .short_name = BT_CLOCK, .description = BT_A_QUIETER_VIEW_OF_THE_TIME,
-    .sizes = BUDDY_APP_SIZE_ALL, .flags = BUDDY_APP_OFFLINE,
+    .sizes = BUDDY_APP_SIZE_ALL, .flags = BUDDY_APP_OFFLINE | BUDDY_APP_FROM_HOME,
     .icon = clock_icon,
     .create = create, .layout = layout, .theme = theme,
     .show = show, .enter = enter, .settle = settle,
