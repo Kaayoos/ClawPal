@@ -2,7 +2,8 @@
  *
  * A word in pixel letters that rides a wave, a counter the display remembers, and one line
  * fetched over the display's own Wi-Fi. It reads the screen size and the look, so the same
- * build fits every board and all four looks. */
+ * build fits every board and all four looks. Its two settings (plugin.json) show on the PC app's
+ * Plugins page; the display keeps their values in the plugin's storage. */
 #include <stdio.h>
 #include <string.h>
 #include "clawpal_plugin.h"
@@ -27,6 +28,8 @@ static struct {
     lv_timer_t *wave;
     unsigned phase;
     uint32_t taps;
+    int lift;          /* how far the letters rise and fall: the "wave" setting */
+    bool fetch_on_open; /* the "fetch_on_open" setting */
     bool fetching;
     char zen[160];
 } hello;
@@ -43,6 +46,21 @@ static void paint(void)
     lv_obj_set_style_text_color(hello.line_caption, lv_color_hex(muted), 0);
     lv_obj_set_style_radius(hello.card, cp_round(14), 0);
     lv_obj_set_style_radius(hello.line_card, cp_round(14), 0);
+}
+
+/* Settings are text in the plugin's storage; the display wrote each one's default at install. */
+static void read_settings(void)
+{
+    char value[16] = "";
+    int n = cp_store_get("wave", value, sizeof(value) - 1);
+    value[n > 0 ? n : 0] = 0;
+    hello.lift = !strcmp(value, "still") ? 0 : !strcmp(value, "lively") ? 9 : 6;
+    /* Small screens have only a few pixels above the word. */
+    if (cp_page_height() < 300 && hello.lift > 7) hello.lift = 7;
+    n = cp_store_get("fetch_on_open", value, sizeof(value) - 1);
+    hello.fetch_on_open = n != 1 || value[0] != '0';
+    if (!hello.lift)
+        for (int l = 0; l < LETTERS; ++l) if (hello.letters[l]) lv_obj_set_style_translate_y(hello.letters[l], 0, 0);
 }
 
 static void show_count(void)
@@ -99,7 +117,7 @@ static void wave(lv_timer_t *timer)
     /* Each letter rises and falls a few pixels, a quarter of a turn behind the one before. */
     for (int l = 0; l < LETTERS; ++l) {
         int angle = (int)((hello.phase * 12 + (unsigned)l * 45) % 360);
-        int lift = lv_trigo_sin((int16_t)angle) * 6 / LV_TRIGO_SIN_MAX;
+        int lift = lv_trigo_sin((int16_t)angle) * hello.lift / LV_TRIGO_SIN_MAX;
         lv_obj_set_style_translate_y(hello.letters[l], (lv_coord_t)lift, 0);
     }
 }
@@ -107,6 +125,7 @@ static void wave(lv_timer_t *timer)
 static void create(lv_obj_t *page)
 {
     hello.page = page;
+    read_settings();
     const int w = cp_screen_width(), h = cp_page_height();
     const bool wide = w >= 800, small = h < 300;
     const int margin = wide ? 32 : small ? 10 : 20;
@@ -167,8 +186,9 @@ static void create(lv_obj_t *page)
     cp_theme_numerals(hello.count);
     paint();
     hello.wave = lv_timer_create(wave, 60, NULL);
-    /* One line straight away when there is Wi-Fi; Fetch gets another. */
-    if (cp_wifi_connected()) fetch();
+    /* One line straight away when there is Wi-Fi (unless the setting says not to); Fetch gets
+     * another. */
+    if (hello.fetch_on_open && cp_wifi_connected()) fetch();
 }
 
 static void show(bool shown)
@@ -178,8 +198,10 @@ static void show(bool shown)
     if (shown) lv_timer_resume(hello.wave); else lv_timer_pause(hello.wave);
 }
 
+/* The look, the language or a setting changed. */
 static void theme(void)
 {
+    read_settings();
     paint();
     cp_set_text(hello.count_caption, cp_str("taps"));
     cp_set_text(hello.tap_label, cp_str("tap"));

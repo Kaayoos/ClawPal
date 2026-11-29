@@ -939,6 +939,8 @@ void sim_save(const char *name){save_frame(name);}
 bool sim_shows(const char *text){return find_label(lv_scr_act(),text)!=NULL;}
 void sim_tap(const char *text){tap_label(text);}
 void sim_tap_overlay(const char *text){tap_overlay_label(text);}
+void sim_open_menu(void){buddy_ui_select_app(BUDDY_APP_HOME);live(600);tap(46,H-22,90);live(500);}
+void sim_scroll(void){scroll_page();}
 int sim_width(void){return W;}
 bool sim_open(const char *key){
     const buddy_app_def_t *app=buddy_apps_find_key(key);

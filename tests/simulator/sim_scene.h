@@ -22,6 +22,9 @@ bool sim_shows(const char *text);
 void sim_tap(const char *text);
 /* The same on a full-screen prompt, whose buttons may sit where the footer is. */
 void sim_tap_overlay(const char *text);
+/* Home's Apps menu, opened from its footer; then one page further down it. */
+void sim_open_menu(void);
+void sim_scroll(void);
 /* The screen's width: 800, 480 or 320. */
 int sim_width(void);
 

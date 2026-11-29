@@ -5,6 +5,9 @@
 #include "sim_plugins.h"
 #include "buddy_plugin_host.h"
 #include "buddy_language.h"
+#include "buddy_plugin_backend.h"
+#include "buddy_app.h"
+#include <string.h>
 
 int sim_scene_p_hello(void)
 {
@@ -22,6 +25,20 @@ int sim_scene_p_hello(void)
     sim_live(500);
     if (!sim_shows("2")) return 5;
     sim_save("p_hello");
+    /* The display wrote each setting's default when the plugin went in. */
+    char wave[16] = "";
+    int n = bp_store_get(0, "wave", wave, sizeof(wave) - 1);
+    if (n != 6 || memcmp(wave, "gentle", 6)) return 9;
+    /* A setting from the PC reaches the plugin through its theme hook. */
+    bp_store_set(0, "wave", "still", 5);
+    buddy_plugin_app(0)->theme();
+    sim_live(300);
+    /* In the Apps menu it carries the plugin badge; plugins come after the built-in apps. */
+    sim_open_menu();
+    for (int i = 0; i < 6; ++i) sim_scroll();
+    if (!sim_shows("Hello")) return 10;
+    sim_save("p_hello-apps");
+    sim_open("p_hello");
     /* A long press on its tile: Info, with Remove. */
     buddy_plugin_app(0)->held();
     sim_live(400);
