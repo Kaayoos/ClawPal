@@ -259,7 +259,7 @@ answers `404`, and the PC app then stops using it for that connection.
 | `POST /pin` | baseline JPEG, at most 196608 bytes; header `X-ClawPal-Pin-Id` | One pin's picture. See [Screen Pin](#screen-pin) |
 | `POST /confirm` | `{"action":"firmware"}` or `{"action":"wifi"}` | Shows Allow/Deny on the display; answers `pending`, `approved` or `denied` |
 | `POST /wifi` | SSID and password | Changes Wi-Fi and restarts. Needs a fresh approval from `/confirm` |
-| `GET /firmware` | – | Board, layout, version, running slot and boot state |
+| `GET /firmware` | – | Board, layout, version, running slot and boot state; the image's size and plugin storage |
 | `POST /firmware` | signed firmware image; headers `X-ClawPal-SHA256` and board/layout | A Wi-Fi update. Needs a fresh approval from `/confirm` |
 | `GET /health` | – | Connection state, current app, timer, weather cache, memory and last reset |
 | `GET /snapshot` | – | The screen as raw RGB565 little-endian (`X-Width`, `X-Height`) |
@@ -268,6 +268,7 @@ answers `404`, and the PC app then stops using it for that connection.
 | `POST /plugin?offset=N&total=T` | one chunk of a plugin package, at most 32768 bytes | Uploads a plugin, in order; the last chunk installs it |
 | `POST /plugin-remove` | `{"id":"hello"}` | Removes a plugin and everything it kept |
 | `POST /plugin-open` | `{"id":"hello"}` | Opens a plugin's app; an untrusted one shows its Trust prompt |
+| `POST /plugin-settings` | `{"id":"hello","values":{"wave":"still"}}` | Changes a plugin's settings |
 
 `/wifi` and `/firmware` answer `403` with `X-ClawPal-Confirm: required` without a fresh
 approval. One approval allows one request within two minutes. Someone has to be at the
@@ -380,13 +381,35 @@ without plugins answers `404`.
 `GET /plugins`:
 
 ```json
-{"api":"1.0","slots":6,"max_package":258048,"developer":false,"plugins":[
- {"id":"hello","name":"Hello","version":"1.0.0","api":"1.0","slot":2,"size":6968,"sha256":"b380…",
-  "verified":false,"trusted":true,"state":"running","error":"ok","missing":""}]}
+{"api":"1.0","slots":6,"used":1,"bytes":8917,"capacity":1548288,"max_package":258048,"developer":false,"plugins":[
+ {"id":"hello","key":"p_hello","name":"Hello","names":{"en":"Hello","pl":"Hello"},
+  "description":{"en":"An example plugin…","pl":"Przykładowa wtyczka…"},"author":"ClawPal examples",
+  "version":"1.0.0","api":"1.0","slot":2,"size":7336,"package":8917,"sha256":"336d…",
+  "verified":false,"trusted":true,"state":"running","error":"ok","missing":"",
+  "icon":{"lines":[[30,40,30,60]],"boxes":[[16,26,68,48,10]]},
+  "settings":[{"key":"wave","type":"choice","label":{"en":"How the letters move","pl":"Ruch liter"},
+   "choices":[{"value":"still","label":{"en":"Still","pl":"Bez ruchu"}},…],"default":"gentle","value":"gentle"},
+   {"key":"fetch_on_open","type":"switch","label":{…},"default":true,"value":true}]}]}
 ```
 
 `state` is `ready`, `running`, `untrusted` (waiting for a Trust tap), `off` (turned off after a
-crash) or `refused` (`error` and `missing` say why). Unknown fields may be added.
+crash) or `refused` (`error` and `missing` say why). `used`, `bytes` and `capacity` are the
+slots filled, the bytes their packages take and the storage's size; `size` is a plugin's ELF and
+`package` its whole package. A setting's `value` and `default` are typed by its `type`: `true`
+or `false` for a switch, a number for a number, text otherwise; `number` settings add `min` and
+`max`, `text` settings `max_length`. Firmware before settings sends none of `used`, `bytes`,
+`capacity`, `names`, `description`, `author`, `package`, `icon` or `settings`. Unknown fields
+may be added.
+
+`POST /plugin-settings` sends new values for one or more of a plugin's settings, each typed as
+above. The display checks every value against the manifest (a known key, the right type, a
+choice it offers, a number in range, text within `max_length`) and stores none unless all pass:
+`409` with `{"error":"bad_settings"}` otherwise, `404` when the plugin isn't installed, and
+`{"saved":true}` once stored. The plugin's `theme` hook then runs. The body is at most 2048
+bytes.
+
+`GET /firmware` adds `image_bytes`, the running image's size with its signature (beside
+`max_bytes`, the update slot's), and `plugins`: `{"slots":6,"used":1,"bytes":8917,"capacity":1548288}`.
 
 An upload sends the package in order, one request per chunk: `POST /plugin?offset=0&total=T`
 with the first bytes, then the next offset, until `offset + length == total`. The query is part
@@ -402,7 +425,7 @@ of the signed path, and each chunk's body is checked against its signed hash.
   earlier chunks answer `{"status":"receiving","received":N}`.
 - Refusals are `409` with `{"error":"…"}`: `not_a_package`, `too_large`, `bad_manifest`,
   `api_major`, `api_newer`, `hash_mismatch`, `upload_order` or `no_free_slot`; `storage` is a
-  `500`.
+  `500`. The PC app checks for a free slot before it sends the first chunk.
 
 Nothing on the network can trust a plugin: an unverified one runs only after a tap on the
 display, and `/plugin-open` merely shows the prompt. Removing needs no tap, like the PC's other

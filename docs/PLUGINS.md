@@ -5,20 +5,22 @@ program: an ELF that the display loads from its own flash into PSRAM and runs at
 LVGL and the same kit the built-in apps use. It keeps working when the PC is off. Think of a
 Flipper Zero external app rather than a web widget.
 
-This is the first version (plugin API 1.0). It works end to end: build, install from the PC,
-trust on the display, run, update, remove, and recover from a plugin that crashes. The PC gallery,
-the catalog and a polished SDK come later.
+Plugin API 1.0 works end to end: build, install from the PC, trust on the display, run,
+change a plugin's settings from the PC, update, remove, and recover from a plugin that crashes.
+The SDK ships as a zip with each release; [FIRST-PLUGIN.md](FIRST-PLUGIN.md) starts from there.
+The gallery and the catalog come later.
 
 ## What's in the box
 
 | Part | Where |
 | --- | --- |
-| The SDK: hooks, `cp_*` calls, the export list | `plugins/sdk/` |
+| The SDK: hooks, `cp_*` calls, the export list, the template | `plugins/sdk/` ([README](../plugins/sdk/README.md), [API list](../plugins/sdk/API.md)) |
 | An example plugin | `plugins/examples/hello/` |
-| Build, package, install, list, remove | `scripts/plugin.py` |
+| New, build, package, install, list, remove | `plugins/sdk/plugin.py` (also `scripts/plugin.py`) |
+| The SDK zip attached to releases | `scripts/package-plugin-sdk.py` |
 | The display's loader, trust and recovery | `firmware/main/plugins/` |
 | The loader itself | Espressif's `elf_loader` 2.1.0, vendored in `vendor/components/espressif__elf_loader` |
-| Install from file, list, remove on the PC | Settings > Apps > Plugins (`companion/Plugins.cs`) |
+| Install from file, list, settings, remove on the PC | Settings > Plugins (`companion/SettingsForm.Plugins.cs`, `Plugins.cs`) |
 | Plugins in the simulator | `tests/simulator/sim_plugins.c`, `scenes/p_hello.c` |
 | Plugins that crash and hang on purpose | `tests/plugins/` |
 
@@ -41,6 +43,19 @@ The loader and everything around it add 51,876 bytes to the firmware image and 3
 internal RAM (Waveshare 4.3B: 2,591,189 → 2,643,065 bytes). [Space per board](#space-per-board)
 lists each board's room left.
 
+The PC app checks for room before it sends a package: a plugin needs a free slot, or the slot of
+the version it replaces. Otherwise it says *"Not enough space: Hello needs 8 KB, 0 KB free.
+Remove a plugin to make room."* and sends nothing. Settings > Plugins shows the slots in use and
+the bytes they take, and so does the display's firmware info (`GET /firmware`, `plugins`).
+
+The firmware's own room matters too: a Wi-Fi update must fit the OTA slot the display isn't
+running from. `scripts/check-image-space.py` prints every board's room left and fails the build
+when any image leaves less than 256 KB free. It runs in `package-firmware.py` (every board
+build), after signing in CI, and in `package-release.ps1`. The display reports its image size in
+`GET /firmware` (`image_bytes`, beside `max_bytes`). The PC app's About page shows
+*"Firmware: 2.6 MB of 3.9 MB update space"*, or only a plain warning should a display ever have
+less than 256 KB left.
+
 ## The trust model, and its honest risks
 
 A plugin is native code with the display's full privileges. It can read the Wi-Fi password and
@@ -56,9 +71,9 @@ that are fast, can use all of LVGL and run without the PC. Trust decides whether
 - **Trust is pinned to the ELF's SHA-256.** It's stored per slot in NVS. A plugin with a
   changed ELF, even with the same id and version, asks again. The display hashes the ELF again
   from flash every time it loads it, so bytes changed after the tap don't run.
-- **Developer mode** is for people writing plugins. It's switched on the display (long-press a
-  plugin's tile, **Info**, **Developer mode**), and a **DEV** badge shows in the footer while it's
-  on. With it on, a new build of a plugin that was trusted replaces it without asking again, so
+- **Developer mode** is for people writing plugins. It's switched on the display (hold a
+  plugin's tile to open its info, then **Developer mode**), and a **DEV** badge shows in the
+  footer while it's on. The PC app's Plugins page says whether it's on. With it on, a new build of a plugin that was trusted replaces it without asking again, so
   `plugin.py run` can reload in a few seconds. It never trusts a plugin that wasn't trusted before.
 - **Verified plugins** carry the catalog's signature, which the display checks before it calls
   them verified (below). They install with an ordinary confirmation on the PC and need no tap on
@@ -111,7 +126,8 @@ and a `plugin.json` beside it:
 ```
 
 - **Hooks** (`cp_app_t`): `create` builds the page once, the first time the user opens it;
-  `show` says when it shows and hides; `theme` when the look or language changes; `second` once
+  `show` says when it shows and hides; `theme` when the look, the language or one of its
+  settings changes; `second` once
   a second and `update` on each PC telemetry frame; `status` for the Apps tile and Home row;
   `destroy` before the display unloads it; `wants_screen` to open by itself.
 - **The page** fills the screen above the 44-pixel footer: 800 × 436, 480 × 436 or 320 × 196.
@@ -124,6 +140,11 @@ and a `plugin.json` beside it:
   when Polish has none, or the key itself.
 - **Storage**: `cp_store_set/get/erase` keep up to 8 values of up to 256 bytes each, in NVS,
   until the plugin is removed.
+- **Settings**: up to six, declared in `plugin.json` (`switch`, `choice`, `number`, `text`). The
+  PC app shows them under the plugin on Settings > Plugins and sends changes with Save
+  (`POST /plugin-settings`). The display checks each value against the manifest and keeps it in
+  the plugin's storage as text under the setting's key. It writes each default at install, and
+  calls `theme` when a value changes. [API.md](../plugins/sdk/API.md#settings) has the types.
 - **HTTP**: `cp_http_get(url, max_bytes, done, user)` fetches over the display's Wi-Fi (HTTPS
   checked against its certificate bundle), up to 16 KB, one request at a time, and calls `done`
   on the UI thread.
@@ -141,9 +162,11 @@ address), but it keeps the API small, stable and versioned.
 ## Building, installing and debugging
 
 You need ESP-IDF 5.5.2's Xtensa compiler (`idf.py` users have it; otherwise set
-`CLAWPAL_XTENSA_GCC`) and `IDF_PATH` for cJSON's header.
+`CLAWPAL_XTENSA_GCC`). The SDK zip carries LVGL's and cJSON's headers; in this source tree
+`plugin.py` takes LVGL from `vendor/` and cJSON from `IDF_PATH`.
 
 ```powershell
+python scripts/plugin.py new my_app --name "My app"
 python scripts/plugin.py build plugins/examples/hello
 python scripts/plugin.py run plugins/examples/hello
 python scripts/plugin.py list
@@ -208,7 +231,7 @@ How the owner sets it up, offline:
 2. Put the public point (65 bytes, `04` ‖ X ‖ Y, from `openssl ec -in … -pubout -conv_form
    uncompressed -outform DER`, last 65 bytes) into `catalog_keys` and ship a firmware. Several
    keys may be listed, which is how a key gets rotated.
-3. Review a plugin, then sign its package: `python scripts/plugin.py sign hello.clawpal-plugin
+3. Review a plugin, then sign its package: `python plugins/sdk/plugin.py sign hello.clawpal-plugin
    --key clawpal-plugin-catalog.pem`.
 
 Today `catalog_keys` is empty, so every plugin is unverified. The signature code is tested on the
@@ -221,8 +244,8 @@ as unverified; it isn't refused, so a newer catalog key doesn't break older disp
 Installing a package with an id that's already there replaces it: the new one goes into a free
 slot (or the old one's, when all six are full) and the old one goes when the new one checks out.
 Its trust doesn't carry over unless developer mode is on and the old one was trusted. Remove a
-plugin from the PC (Settings > Apps > Plugins > Remove, or `plugin.py remove`) or on the display:
-long-press its tile in the Apps menu, **Info**, **Remove**. Removing deletes the slot, its trust,
+plugin from the PC (Settings > Plugins > Remove, or `plugin.py remove`) or on the display:
+hold its tile in the Apps menu, then **Remove**. Removing deletes the slot, its trust,
 its switch and its stored values.
 
 ## The package
@@ -232,7 +255,7 @@ its switch and its stored values.
 manifest length       4 bytes, little-endian, 2 to 4096
 signature length      4 bytes, 0 or 64
 ELF length            4 bytes, 52 to 253,888
-manifest              JSON: format, id, name, version, author, api, size, sha256, autoload, icon, strings
+manifest              JSON: format, id, name, version, author, api, size, sha256, autoload, icon, strings, settings
 signature             the catalog's, or nothing
 ELF
 ```
@@ -242,8 +265,10 @@ Manifest rules (`firmware/main/plugins/buddy_plugin_manifest.c`, tested and fuzz
 (the app's key is `p_<id>`); name up to 24 bytes; version up to 16 of `0-9 a-z A-Z . - +`; `api`
 is `major.minor`; `size` and `sha256` are the ELF's; the icon is up to 24 lines and 8 boxes on
 the 100 × 100 grid that built-in icons use; `strings` has `en` and optionally `pl`, up to 24
-strings each, of up to 160 bytes. Every text must be something the display can draw. Unknown
-fields and languages are ignored. [PROTOCOL.md](PROTOCOL.md#plugins) has the upload.
+strings each, of up to 160 bytes; `settings` up to six (keys of 1 to 15 of `a-z 0-9 _`, labels
+in `en` and optionally `pl`, the rules per type in [API.md](../plugins/sdk/API.md#settings)).
+Every text must be something the display can draw. Unknown fields, languages and setting types
+are ignored, so older firmware installs a plugin with settings and simply has none to show. [PROTOCOL.md](PROTOCOL.md#plugins) has the upload.
 
 ## How it fits together
 
@@ -251,8 +276,11 @@ Each of the six slots is an entry in the app list (`buddy_apps.c`), with ids 26 
 built-in apps. An empty slot is never offered, so it adds nothing to the Apps menu or Home; with
 no plugins installed, every simulator frame is byte-identical to a build without plugins. A filled
 slot takes its plugin's key (`p_hello`), so the display's settings (`apps_off`, `home_order`)
-can name it like any app and no settings schema change was needed. The PC app's app switches and
-Home editor don't list plugins yet, and a plugin can't be the offline app. The
+can name it like any app and no settings schema change was needed. The PC app lists each
+plugin's switch on its Plugins page and offers plugins in Home's editor, from the display's
+plugin list. A plugin can't be the offline app. Every plugin's icon carries a small plug badge
+in its top right corner, on the display and in the PC app, so it never passes for a built-in
+app. The
 app's name comes from its `title` hook, and a long press on its tile calls `held`; built-in apps
 leave both empty.
 
@@ -261,21 +289,24 @@ flash (no copy of the file in RAM), with ClawPal's export list as its only symbo
 Relocating Hello takes 6 ms. elf_loader 2.1.0 rounds `.text` up to 4 bytes when it maps
 addresses, so a string starting right after unaligned code would be handed out at its
 instruction-bus address and fault when read; `CLAWPAL_PLUGIN` keeps `.rodata` aligned and
-`plugin.py` refuses a layout that would trip it.
+`plugin.py` refuses a layout that would trip it. The upstream report is ready to file:
+[upstream/elf-loader-text-rounding.md](upstream/elf-loader-text-rounding.md).
 
 ## Space per board
 
-Firmware 0.15.0 with plugins, built and signed for every board. The signed image is padded to
-2,691,072 bytes on each; "left" is the smallest OTA slot less that. Every board's LVGL
+Firmware 0.15.0 with plugins and their settings, built and signed for every board on
+2026-11-29. "Image" is the app before signing pads it; the signed image is 2,691,072 bytes on
+each, and "left" is the smallest OTA slot less that, as `scripts/check-image-space.py` prints it.
+Plugin settings, the fuller plugin list and the badge added about 5.7 KB over the first version. Every board's LVGL
 configuration is identical and matches `plugins/sdk/include/sdkconfig.h`.
 
 | Board | Image | OTA slot | Left in the slot | Plugin storage |
 | --- | --- | --- | --- | --- |
-| Guition ESP32-4848S040C-I (`guition-esp32-4848s040c-i`) | 2,657,489 B | 0x3F0000 | 1,437,696 B | 6 × 256 KiB (16 MB layout) |
-| LCDwiki ES3C28P (`lcdwiki-es3c28p`) | 2,660,749 B | 0x3F0000 | 1,437,696 B | 6 × 256 KiB (16 MB layout) |
-| M5Stack CoreS3 (`m5stack-cores3`) | 2,658,229 B | 0x3F0000 | 1,437,696 B | 6 × 256 KiB (16 MB layout) |
-| Waveshare 2.8C (`waveshare-esp32-s3-touch-lcd-2.8c`) | 2,648,265 B | 0x3F0000 | 1,437,696 B | 6 × 256 KiB (16 MB layout) |
-| Waveshare 4.3B (`waveshare-esp32-s3-touch-lcd-4.3b`) | 2,643,153 B | 0x3F0000 | 1,437,696 B | 6 × 256 KiB (16 MB layout) |
-| Waveshare 5 (`waveshare-esp32-s3-touch-lcd-5`) | 2,643,145 B | 0x3F0000 | 1,437,696 B | 6 × 256 KiB (16 MB layout) |
-| Waveshare 7, 16 MB (`waveshare-esp32-s3-touch-lcd-7-16mb`) | 2,643,113 B | 0x3F0000 | 1,437,696 B | 6 × 256 KiB (16 MB layout) |
-| Waveshare 7, 8 MB (`waveshare-esp32-s3-touch-lcd-7-8mb`) | 2,643,141 B | 0x300000 | 454,656 B | 6 × 256 KiB (8 MB layout) |
+| Guition ESP32-4848S040C-I (`guition-esp32-4848s040c-i`) | 2,663,180 B | 0x3F0000 | 1,437,696 B | 6 × 256 KiB (16 MB layout) |
+| LCDwiki ES3C28P (`lcdwiki-es3c28p`) | 2,666,428 B | 0x3F0000 | 1,437,696 B | 6 × 256 KiB (16 MB layout) |
+| M5Stack CoreS3 (`m5stack-cores3`) | 2,663,888 B | 0x3F0000 | 1,437,696 B | 6 × 256 KiB (16 MB layout) |
+| Waveshare 2.8C (`waveshare-esp32-s3-touch-lcd-2.8c`) | 2,653,904 B | 0x3F0000 | 1,437,696 B | 6 × 256 KiB (16 MB layout) |
+| Waveshare 4.3B (`waveshare-esp32-s3-touch-lcd-4.3b`) | 2,648,812 B | 0x3F0000 | 1,437,696 B | 6 × 256 KiB (16 MB layout) |
+| Waveshare 5 (`waveshare-esp32-s3-touch-lcd-5`) | 2,648,820 B | 0x3F0000 | 1,437,696 B | 6 × 256 KiB (16 MB layout) |
+| Waveshare 7, 16 MB (`waveshare-esp32-s3-touch-lcd-7-16mb`) | 2,648,788 B | 0x3F0000 | 1,437,696 B | 6 × 256 KiB (16 MB layout) |
+| Waveshare 7, 8 MB (`waveshare-esp32-s3-touch-lcd-7-8mb`) | 2,648,820 B | 0x300000 | 454,656 B | 6 × 256 KiB (8 MB layout) |
