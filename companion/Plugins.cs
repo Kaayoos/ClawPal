@@ -16,7 +16,7 @@ internal sealed class PluginClient(Configuration config)
         return (client, new Uri($"http://{endpoint.Address}:{Protocol.MonitorPort}/"));
     }
 
-    public async Task<IReadOnlyList<PluginInfo>> ListAsync(CancellationToken token)
+    public async Task<PluginList> ListAsync(CancellationToken token)
     {
         var (client, address) = await Open(token);
         using (client)
@@ -24,7 +24,25 @@ internal sealed class PluginClient(Configuration config)
         {
             if (response.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.MethodNotAllowed) throw new NotSupportedException(L.Text("plugin_needs_firmware"));
             response.EnsureSuccessStatusCode();
-            return PluginContract.ParseList(await response.Content.ReadAsStringAsync(token));
+            var list = PluginContract.Parse(await response.Content.ReadAsStringAsync(token));
+            DisplayApps.SetPlugins(list.Plugins);
+            return list;
+        }
+    }
+
+    /* New values for some of a plugin's settings; the display checks each against the manifest. */
+    public async Task SaveSettingsAsync(PluginInfo plugin, IReadOnlyDictionary<string, string> values, CancellationToken token)
+    {
+        var (client, address) = await Open(token);
+        using (client)
+        using (var body = new ByteArrayContent(System.Text.Encoding.UTF8.GetBytes(PluginContract.SettingsBody(plugin, values))))
+        {
+            /* ESP-IDF's HTTP server does not decode chunked request bodies, so the length is known. */
+            body.Headers.ContentType = new MediaTypeHeaderValue("application/json");
+            using var response = await client.PostAsync(new Uri(address, "plugin-settings"), body, token);
+            if (response.StatusCode == HttpStatusCode.MethodNotAllowed) throw new NotSupportedException(L.Text("plugin_needs_firmware"));
+            if (response.StatusCode == HttpStatusCode.NotFound) throw new IOException(L.Text("plugin_settings_gone", plugin.Name));
+            if (!response.IsSuccessStatusCode) throw new IOException(ErrorText(await response.Content.ReadAsStringAsync(token), (int)response.StatusCode));
         }
     }
 
