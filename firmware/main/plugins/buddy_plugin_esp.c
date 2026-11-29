@@ -120,10 +120,11 @@ static buddy_plugin_error_t read_manifest(unsigned slot, uint32_t total, buddy_p
     return error;
 }
 
-bool bp_slot_read(unsigned slot, buddy_plugin_manifest_t *manifest, bool *verified, buddy_plugin_error_t *error)
+bool bp_slot_read(unsigned slot, buddy_plugin_manifest_t *manifest, uint32_t *package_size, bool *verified, buddy_plugin_error_t *error)
 {
     slot_header_t h;
     if (!header(slot, &h)) return false;
+    *package_size = h.total;
     buddy_plugin_layout_t layout;
     *error = read_manifest(slot, h.total, &layout, manifest, NULL);
     /* A slot we cannot even name is erased: nothing could show it to the user. */

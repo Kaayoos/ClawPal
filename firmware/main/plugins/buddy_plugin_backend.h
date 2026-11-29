@@ -7,9 +7,9 @@
 #include "buddy_plugin_pkg.h"
 
 unsigned bp_slot_count(void);
-/* The slot's manifest, or false when it is empty. A slot whose package fails its checks reads
- * as filled with `error` set, so the user can see and remove it. */
-bool bp_slot_read(unsigned slot, buddy_plugin_manifest_t *manifest, bool *verified, buddy_plugin_error_t *error);
+/* The slot's manifest and its package's length, or false when it is empty. A slot whose package
+ * fails its checks reads as filled with `error` set, so the user can see and remove it. */
+bool bp_slot_read(unsigned slot, buddy_plugin_manifest_t *manifest, uint32_t *package_size, bool *verified, buddy_plugin_error_t *error);
 /* Erases the slot and everything kept for it (trust, the off switch, the plugin's storage). */
 void bp_slot_erase(unsigned slot);
 

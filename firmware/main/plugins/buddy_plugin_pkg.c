@@ -21,6 +21,7 @@ const char *buddy_plugin_error_name(buddy_plugin_error_t error)
     case BUDDY_PLUGIN_ERR_FULL: return "no_free_slot";
     case BUDDY_PLUGIN_ERR_LOAD: return "load_failed";
     case BUDDY_PLUGIN_ERR_STORAGE: return "storage";
+    case BUDDY_PLUGIN_ERR_SETTINGS: return "bad_settings";
     }
     return "unknown";
 }
@@ -79,6 +80,64 @@ const char *buddy_plugin_description(const buddy_plugin_manifest_t *manifest, co
 {
     const char *value = buddy_plugin_string(manifest, language, "description");
     return value ? value : "";
+}
+
+static const char *labelled(const buddy_plugin_manifest_t *m, const uint16_t *label, const char *language)
+{
+    for (unsigned i = 1; language && i < BUDDY_PLUGIN_LANGUAGES; ++i)
+        if (!strcmp(language, languages[i]) && label[i] != BUDDY_PLUGIN_NO_TEXT) return m->pool + label[i];
+    return label[0] != BUDDY_PLUGIN_NO_TEXT ? m->pool + label[0] : "";
+}
+
+const char *buddy_plugin_setting_label(const buddy_plugin_manifest_t *manifest, const buddy_plugin_setting_t *setting, const char *language)
+{
+    return labelled(manifest, setting->label, language);
+}
+
+const char *buddy_plugin_choice_label(const buddy_plugin_manifest_t *manifest, const buddy_plugin_setting_t *setting, unsigned choice,
+                                      const char *language)
+{
+    return choice < setting->choice_count ? labelled(manifest, setting->choice_label[choice], language) : "";
+}
+
+void buddy_plugin_setting_default(const buddy_plugin_manifest_t *manifest, const buddy_plugin_setting_t *setting, char *out, size_t size)
+{
+    switch (setting->type) {
+    case BUDDY_PLUGIN_SETTING_SWITCH: snprintf(out, size, "%s", setting->initial ? "1" : "0"); break;
+    case BUDDY_PLUGIN_SETTING_CHOICE: snprintf(out, size, "%s", manifest->pool + setting->choice_value[setting->initial]); break;
+    case BUDDY_PLUGIN_SETTING_NUMBER: snprintf(out, size, "%ld", (long)setting->initial); break;
+    default: snprintf(out, size, "%s", manifest->pool + setting->text); break;
+    }
+}
+
+bool buddy_plugin_setting_valid(const buddy_plugin_manifest_t *manifest, const buddy_plugin_setting_t *setting, const char *value, size_t length)
+{
+    if (!value || memchr(value, 0, length)) return false;
+    switch (setting->type) {
+    case BUDDY_PLUGIN_SETTING_SWITCH: return length == 1 && (value[0] == '0' || value[0] == '1');
+    case BUDDY_PLUGIN_SETTING_CHOICE:
+        for (unsigned i = 0; i < setting->choice_count; ++i) {
+            const char *choice = manifest->pool + setting->choice_value[i];
+            if (strlen(choice) == length && !memcmp(choice, value, length)) return true;
+        }
+        return false;
+    case BUDDY_PLUGIN_SETTING_NUMBER: {
+        if (length < 1 || length > 11) return false;
+        int64_t number = 0;
+        size_t i = value[0] == '-' ? 1 : 0;
+        if (i == length) return false;
+        for (; i < length; ++i) {
+            if (value[i] < '0' || value[i] > '9') return false;
+            number = number * 10 + (value[i] - '0');
+        }
+        if (value[0] == '-') number = -number;
+        return number >= setting->min && number <= setting->max;
+    }
+    default:
+        if (length > setting->max_length) return false;
+        for (size_t i = 0; i < length; ++i) if ((unsigned char)value[i] < 0x20 || value[i] == 0x7f) return false;
+        return true;
+    }
 }
 
 void buddy_plugin_hex(const uint8_t *hash, unsigned bytes, char *out)

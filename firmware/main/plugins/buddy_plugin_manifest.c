@@ -120,6 +120,141 @@ static bool strings(const cJSON *object, buddy_plugin_manifest_t *m)
     return true;
 }
 
+/* {"en": "...", "pl": "..."}: English is required, other languages are optional and unknown ones
+ * are left for newer firmware. */
+static bool label(const cJSON *object, buddy_plugin_manifest_t *m, uint16_t out[BUDDY_PLUGIN_LANGUAGES])
+{
+    if (!cJSON_IsObject(object)) return false;
+    for (unsigned i = 0; i < BUDDY_PLUGIN_LANGUAGES; ++i) {
+        out[i] = BUDDY_PLUGIN_NO_TEXT;
+        char value[BUDDY_PLUGIN_STRING_MAX + 1];
+        if (!text(object, languages[i], value, sizeof(value), i == 0)) return false;
+        if (value[0] && !pool_add(m, value, &out[i])) return false;
+    }
+    return true;
+}
+
+static bool whole(const cJSON *item, int32_t min, int32_t max, int32_t *out)
+{
+    if (!cJSON_IsNumber(item) || item->valuedouble < min || item->valuedouble > max || item->valuedouble != (double)(int32_t)item->valuedouble) return false;
+    *out = (int32_t)item->valuedouble;
+    return true;
+}
+
+#define SETTING_NUMBER_LIMIT 1000000000
+
+static bool setting(const cJSON *entry, buddy_plugin_manifest_t *m)
+{
+    static const char *const types[] = {"switch", "choice", "number", "text"};
+    if (!cJSON_IsObject(entry)) return false;
+    const char *type = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(entry, "type"));
+    if (!type) return false;
+    unsigned kind = 4;
+    for (unsigned i = 0; i < 4; ++i) if (!strcmp(type, types[i])) kind = i;
+    /* A kind of setting newer firmware knows is left out here. */
+    if (kind == 4) return true;
+    if (m->setting_count >= BUDDY_PLUGIN_SETTINGS) return false;
+    buddy_plugin_setting_t *s = &m->settings[m->setting_count];
+    memset(s, 0, sizeof(*s));
+    s->type = (uint8_t)kind;
+    if (!text(entry, "key", s->key, sizeof(s->key), true) || !string_key_valid(s->key) || strlen(s->key) > BUDDY_PLUGIN_KEY_MAX) return false;
+    for (unsigned i = 0; i < m->setting_count; ++i) if (!strcmp(m->settings[i].key, s->key)) return false;
+    if (!label(cJSON_GetObjectItemCaseSensitive(entry, "label"), m, s->label)) return false;
+    const cJSON *initial = cJSON_GetObjectItemCaseSensitive(entry, "default");
+    switch (kind) {
+    case BUDDY_PLUGIN_SETTING_SWITCH:
+        if (initial && !cJSON_IsBool(initial)) return false;
+        s->initial = cJSON_IsTrue(initial);
+        break;
+    case BUDDY_PLUGIN_SETTING_CHOICE: {
+        const cJSON *choices = cJSON_GetObjectItemCaseSensitive(entry, "choices"), *choice;
+        if (!cJSON_IsArray(choices) || cJSON_GetArraySize(choices) < 2 || cJSON_GetArraySize(choices) > (int)BUDDY_PLUGIN_CHOICES) return false;
+        int found = initial ? -1 : 0;
+        cJSON_ArrayForEach(choice, choices) {
+            char value[BUDDY_PLUGIN_KEY_MAX + 1];
+            unsigned n = s->choice_count;
+            if (!cJSON_IsObject(choice) || !text(choice, "value", value, sizeof(value), true) || !string_key_valid(value) ||
+                strlen(value) > BUDDY_PLUGIN_KEY_MAX) return false;
+            for (unsigned i = 0; i < n; ++i) if (!strcmp(m->pool + s->choice_value[i], value)) return false;
+            if (!pool_add(m, value, &s->choice_value[n]) || !label(cJSON_GetObjectItemCaseSensitive(choice, "label"), m, s->choice_label[n])) return false;
+            if (initial && cJSON_IsString(initial) && !strcmp(initial->valuestring, value)) found = (int)n;
+            s->choice_count = (uint8_t)(n + 1);
+        }
+        if (found < 0) return false;
+        s->initial = found;
+        break;
+    }
+    case BUDDY_PLUGIN_SETTING_NUMBER:
+        if (!whole(cJSON_GetObjectItemCaseSensitive(entry, "min"), -SETTING_NUMBER_LIMIT, SETTING_NUMBER_LIMIT, &s->min) ||
+            !whole(cJSON_GetObjectItemCaseSensitive(entry, "max"), -SETTING_NUMBER_LIMIT, SETTING_NUMBER_LIMIT, &s->max) || s->min >= s->max) return false;
+        s->initial = s->min;
+        if (initial && !whole(initial, s->min, s->max, &s->initial)) return false;
+        break;
+    default: {
+        int32_t longest = 32;
+        const cJSON *max_length = cJSON_GetObjectItemCaseSensitive(entry, "max_length");
+        if (max_length && !whole(max_length, 1, BUDDY_PLUGIN_TEXT_MAX, &longest)) return false;
+        s->max_length = (uint8_t)longest;
+        char value[BUDDY_PLUGIN_TEXT_MAX + 1] = "";
+        if (initial && (!cJSON_IsString(initial) || !text(entry, "default", value, sizeof(value), false) || strlen(value) > s->max_length)) return false;
+        if (!pool_add(m, value, &s->text)) return false;
+        break;
+    }
+    }
+    m->setting_count++;
+    return true;
+}
+
+static bool settings(const cJSON *array, buddy_plugin_manifest_t *m)
+{
+    if (!array) return true;
+    /* Room for kinds this firmware leaves out, but not without end. */
+    if (!cJSON_IsArray(array) || cJSON_GetArraySize(array) > (int)(2 * BUDDY_PLUGIN_SETTINGS)) return false;
+    const cJSON *entry;
+    cJSON_ArrayForEach(entry, array) if (!setting(entry, m)) return false;
+    return true;
+}
+
+buddy_plugin_error_t buddy_plugin_values_parse(const buddy_plugin_manifest_t *manifest, const char *json, size_t length, buddy_plugin_values_t *out)
+{
+    if (!manifest || !json || !out || length < 2 || length > 2048) return BUDDY_PLUGIN_ERR_SETTINGS;
+    memset(out, 0, sizeof(*out));
+    if (!buddy_display_text_valid(json, length)) return BUDDY_PLUGIN_ERR_SETTINGS;
+    cJSON *root = cJSON_ParseWithLength(json, length);
+    bool ok = cJSON_IsObject(root) && cJSON_GetArraySize(root) >= 1 && cJSON_GetArraySize(root) <= (int)BUDDY_PLUGIN_SETTINGS;
+    const cJSON *item;
+    if (ok) cJSON_ArrayForEach(item, root) {
+        unsigned index = manifest->setting_count;
+        for (unsigned i = 0; item->string && i < manifest->setting_count; ++i) if (!strcmp(manifest->settings[i].key, item->string)) index = i;
+        for (unsigned i = 0; i < out->count; ++i) if (out->setting[i] == index) index = manifest->setting_count;
+        if (index == manifest->setting_count) { ok = false; break; }
+        const buddy_plugin_setting_t *s = &manifest->settings[index];
+        char *value = out->value[out->count];
+        switch (s->type) {
+        case BUDDY_PLUGIN_SETTING_SWITCH:
+            ok = cJSON_IsBool(item);
+            if (ok) strcpy(value, cJSON_IsTrue(item) ? "1" : "0");
+            break;
+        case BUDDY_PLUGIN_SETTING_NUMBER: {
+            int32_t number;
+            ok = whole(item, s->min, s->max, &number);
+            if (ok) snprintf(value, BUDDY_PLUGIN_TEXT_MAX + 1, "%ld", (long)number);
+            break;
+        }
+        default:
+            /* Checked display text, then against what the setting allows. */
+            ok = cJSON_IsString(item) && buddy_json_text(root, item->string, value, BUDDY_PLUGIN_TEXT_MAX + 1) &&
+                 buddy_plugin_setting_valid(manifest, s, value, strlen(value));
+            break;
+        }
+        if (!ok) break;
+        out->setting[out->count++] = (uint8_t)index;
+    }
+    cJSON_Delete(root);
+    if (!ok) { memset(out, 0, sizeof(*out)); return BUDDY_PLUGIN_ERR_SETTINGS; }
+    return BUDDY_PLUGIN_OK;
+}
+
 buddy_plugin_error_t buddy_plugin_manifest_parse(const char *json, size_t length, uint32_t elf_length, buddy_plugin_manifest_t *out)
 {
     if (!json || !out || length < 2 || length > BUDDY_PLUGIN_MANIFEST_MAX) return BUDDY_PLUGIN_ERR_MANIFEST;
@@ -150,6 +285,7 @@ buddy_plugin_error_t buddy_plugin_manifest_parse(const char *json, size_t length
          shapes(cJSON_GetObjectItemCaseSensitive(icon, "lines"), BUDDY_PLUGIN_ICON_LINES, 4, &out->lines[0][0], &out->icon_lines) &&
          shapes(cJSON_GetObjectItemCaseSensitive(icon, "boxes"), BUDDY_PLUGIN_ICON_BOXES, 5, &out->boxes[0][0], &out->icon_boxes);
     ok = ok && strings(cJSON_GetObjectItemCaseSensitive(root, "strings"), out);
+    ok = ok && settings(cJSON_GetObjectItemCaseSensitive(root, "settings"), out);
     cJSON_Delete(root);
     if (!ok) { memset(out, 0, sizeof(*out)); return BUDDY_PLUGIN_ERR_MANIFEST; }
     snprintf(out->key, sizeof(out->key), "p_%s", out->id);

@@ -10,7 +10,13 @@ static const char plugin_manifest[] =
     "\"size\":64,\"sha256\":\"%s\",\"autoload\":false,"
     "\"icon\":{\"boxes\":[[16,26,68,48,10]],\"lines\":[[30,40,30,60],[44,40,44,60]]},"
     "\"strings\":{\"en\":{\"name\":\"Hello\",\"description\":\"An example\",\"tap\":\"Tap\"},"
-    "\"pl\":{\"description\":\"Przyk\xc5\x82\x61\x64\",\"tap\":\"Dotknij\"},\"de\":{\"tap\":\"Tippen\"}}}";
+    "\"pl\":{\"description\":\"Przyk\xc5\x82\x61\x64\",\"tap\":\"Dotknij\"},\"de\":{\"tap\":\"Tippen\"}},"
+    "\"settings\":[{\"key\":\"speed\",\"type\":\"choice\",\"label\":{\"en\":\"Speed\",\"pl\":\"Szybko\xc5\x9b\xc4\x87\"},"
+    "\"choices\":[{\"value\":\"slow\",\"label\":{\"en\":\"Slow\"}},{\"value\":\"fast\",\"label\":{\"en\":\"Fast\",\"pl\":\"Szybko\"}}],\"default\":\"fast\"},"
+    "{\"key\":\"sound\",\"type\":\"switch\",\"label\":{\"en\":\"Sound\"},\"default\":true},"
+    "{\"key\":\"count\",\"type\":\"number\",\"label\":{\"en\":\"Count\"},\"min\":1,\"max\":10,\"default\":3},"
+    "{\"key\":\"greeting\",\"type\":\"text\",\"label\":{\"en\":\"Greeting\"},\"max_length\":12,\"default\":\"Hi\"},"
+    "{\"key\":\"future\",\"type\":\"colour\",\"label\":{\"en\":\"Colour\"}}]}";
 
 static uint8_t plugin_elf[64];
 static char plugin_json[2048];
@@ -40,6 +46,82 @@ static buddy_plugin_error_t plugin_parse_text(const char *json)
 {
     static buddy_plugin_manifest_t m;
     return buddy_plugin_manifest_parse(json, strlen(json), 64, &m);
+}
+
+static buddy_plugin_error_t plugin_values(const buddy_plugin_manifest_t *m, const char *json, buddy_plugin_values_t *out)
+{
+    return buddy_plugin_values_parse(m, json, strlen(json), out);
+}
+
+/* The manifest's settings and the values the PC sends for them. */
+static void plugin_setting_checks(void)
+{
+    static buddy_plugin_manifest_t m;
+    size_t n = plugin_make_manifest(NULL);
+    check(buddy_plugin_manifest_parse(plugin_json, n, 64, &m) == BUDDY_PLUGIN_OK && m.setting_count == 4,
+          "plugins: four settings parse and a kind this firmware does not know is left out");
+    const buddy_plugin_setting_t *speed = &m.settings[0], *sound = &m.settings[1], *count = &m.settings[2], *greeting = &m.settings[3];
+    check(speed->type == BUDDY_PLUGIN_SETTING_CHOICE && sound->type == BUDDY_PLUGIN_SETTING_SWITCH && count->type == BUDDY_PLUGIN_SETTING_NUMBER &&
+          greeting->type == BUDDY_PLUGIN_SETTING_TEXT && !strcmp(greeting->key, "greeting"), "plugins: settings keep their kinds and keys");
+    check(!strcmp(buddy_plugin_setting_label(&m, speed, "pl"), "Szybko\xc5\x9b\xc4\x87") && !strcmp(buddy_plugin_setting_label(&m, sound, "pl"), "Sound") &&
+          !strcmp(buddy_plugin_choice_label(&m, speed, 0, "pl"), "Slow") && !strcmp(buddy_plugin_choice_label(&m, speed, 1, "pl"), "Szybko") &&
+          !strcmp(buddy_plugin_choice_label(&m, speed, 2, "en"), ""), "plugins: setting labels fall back to English");
+    char value[BUDDY_PLUGIN_TEXT_MAX + 1];
+    bool defaults = true;
+    const char *expected[] = {"fast", "1", "3", "Hi"};
+    for (unsigned i = 0; i < 4; ++i) { buddy_plugin_setting_default(&m, &m.settings[i], value, sizeof(value)); defaults = defaults && !strcmp(value, expected[i]); }
+    check(defaults, "plugins: each setting's default is the text its storage keeps");
+    #define VALID(s, v) buddy_plugin_setting_valid(&m, s, v, strlen(v))
+    check(VALID(speed, "slow") && !VALID(speed, "medium") && !VALID(speed, "slo") && VALID(sound, "0") && !VALID(sound, "2") && !VALID(sound, "") &&
+          VALID(count, "10") && VALID(count, "1") && !VALID(count, "11") && !VALID(count, "0") && !VALID(count, "-") && !VALID(count, "3a") &&
+          !VALID(count, "99999999999") && VALID(greeting, "Hello there!") && !VALID(greeting, "Hello there!!") && VALID(greeting, "") &&
+          !VALID(greeting, "a\tb"), "plugins: stored values are checked against what each setting allows");
+    check(!buddy_plugin_setting_valid(&m, sound, "1\0", 2), "plugins: a stored value cannot hide a NUL");
+    #undef VALID
+    buddy_plugin_values_t v;
+    check(plugin_values(&m, "{\"speed\":\"slow\",\"sound\":false,\"count\":7,\"greeting\":\"Yo\"}", &v) == BUDDY_PLUGIN_OK && v.count == 4 &&
+          v.setting[0] == 0 && !strcmp(v.value[0], "slow") && !strcmp(v.value[1], "0") && !strcmp(v.value[2], "7") && !strcmp(v.value[3], "Yo"),
+          "plugins: the PC's values turn into stored text");
+    check(plugin_values(&m, "{\"count\":10}", &v) == BUDDY_PLUGIN_OK && v.count == 1 && v.setting[0] == 2, "plugins: one setting can change alone");
+    static const char *const refused[] = {
+        "{}", "[]", "{\"other\":1}", "{\"sound\":\"yes\"}", "{\"sound\":1}", "{\"count\":11}", "{\"count\":2.5}", "{\"count\":\"3\"}",
+        "{\"speed\":\"medium\"}", "{\"speed\":true}", "{\"greeting\":\"Hello there!!\"}", "{\"greeting\":\"a\\u0001\"}", "{\"greeting\":7}",
+        "{\"count\":3,\"count\":4}", "{\"future\":\"red\"}", "{\"count\":1e999}", "{\"count\":-2147483649}"};
+    bool all = true;
+    for (unsigned i = 0; i < sizeof(refused) / sizeof(refused[0]); ++i) all = all && plugin_values(&m, refused[i], &v) == BUDDY_PLUGIN_ERR_SETTINGS && v.count == 0;
+    check(all, "plugins: unknown settings, wrong kinds, values out of range and repeats are refused");
+    check(buddy_plugin_values_parse(&m, "{\"count\":3}", 5, &v) == BUDDY_PLUGIN_ERR_SETTINGS, "plugins: values are read only up to their length");
+    /* Settings that are not well formed refuse the whole manifest, so the author hears of it. */
+    static const struct { const char *from, *to, *name; } edits[] = {
+        {"\"key\":\"sound\"", "\"key\":\"speed\"", "plugins: setting keys are unique"},
+        {"\"default\":\"fast\"", "\"default\":\"medium\"", "plugins: a choice's default is one of its choices"},
+        {"{\"value\":\"slow\",\"label\":{\"en\":\"Slow\"}},", "", "plugins: a choice has at least two choices"},
+        {"\"value\":\"fast\"", "\"value\":\"slow\"", "plugins: choice values are unique"},
+        {"\"min\":1,\"max\":10", "\"min\":10,\"max\":10", "plugins: a number's min is below its max"},
+        {"\"default\":3", "\"default\":30", "plugins: a number's default is in range"},
+        {"\"max\":10", "\"max\":2000000000", "plugins: numbers stay within a billion"},
+        {"\"default\":\"Hi\"", "\"default\":\"Hello there, you\"", "plugins: a text default fits its max_length"},
+        {"\"max_length\":12", "\"max_length\":65", "plugins: text settings hold at most 64 bytes"},
+        {"\"label\":{\"en\":\"Sound\"}", "\"label\":{\"pl\":\"D\xc5\xbawi\xc4\x99k\"}", "plugins: a setting has an English label"},
+        {"\"key\":\"count\"", "\"key\":\"count_of_things_\"", "plugins: setting keys have at most 15 characters"},
+        {"\"key\":\"count\"", "\"key\":\"Count\"", "plugins: setting keys are lower case"},
+        {"\"type\":\"switch\",", "", "plugins: a setting names its kind"},
+        {"\"default\":true", "\"default\":\"on\"", "plugins: a switch's default is true or false"},
+    };
+    for (unsigned i = 0; i < sizeof(edits) / sizeof(edits[0]); ++i) {
+        char bad[2048];
+        const char *at = strstr(plugin_json, edits[i].from);
+        if (!at) { check(false, edits[i].name); continue; }
+        snprintf(bad, sizeof(bad), "%.*s%s%s", (int)(at - plugin_json), plugin_json, edits[i].to, at + strlen(edits[i].from));
+        check(plugin_parse_text(bad) == BUDDY_PLUGIN_ERR_MANIFEST, edits[i].name);
+    }
+    char many[2048] = "";
+    size_t used = 0;
+    const char *head = strstr(plugin_json, "\"settings\":[");
+    used = (size_t)snprintf(many, sizeof(many), "%.*s\"settings\":[", (int)(head - plugin_json), plugin_json);
+    for (int i = 0; i < 7; ++i) used += (size_t)snprintf(many + used, sizeof(many) - used, "%s{\"key\":\"s%d\",\"type\":\"switch\",\"label\":{\"en\":\"S\"}}", i ? "," : "", i);
+    snprintf(many + used, sizeof(many) - used, "]}");
+    check(plugin_parse_text(many) == BUDDY_PLUGIN_ERR_MANIFEST, "plugins: at most six settings");
 }
 
 static void plugin_checks(void)
@@ -162,6 +244,7 @@ static void plugin_checks(void)
     check(buddy_plugin_upload_chunk(&up, 0, 50, 60) == BUDDY_PLUGIN_ERR_HEADER, "plugins: a package too small to hold an ELF is refused");
     up = (buddy_plugin_upload_t){0};
     check(buddy_plugin_upload_chunk(&up, 100, 100, 1000) == BUDDY_PLUGIN_ERR_UPLOAD, "plugins: an upload starts at offset 0");
+    plugin_setting_checks();
 }
 
 /* Mutated manifests and package headers: the parsers must neither crash nor accept garbage that
@@ -172,7 +255,7 @@ static void plugin_fuzz(unsigned iterations)
     #define PNEXT() (state ^= state << 13, state ^= state >> 17, state ^= state << 5, state)
     static const char tokens[][10] = {"{", "}", "[", "]", "\"", "\\", ":", ",", "null", "true", "-1", "1e999", "\\u0000", "\xc3", "\xff", "\"en\"", "255"};
     size_t length0 = plugin_make_manifest(NULL);
-    size_t accepted = 0;
+    size_t accepted = 0, values_accepted = 0;
     static buddy_plugin_manifest_t m;
     for (unsigned n = 0; n < iterations; ++n) {
         char work[2304];
@@ -206,10 +289,56 @@ static void plugin_fuzz(unsigned iterations)
                 for (unsigned i = 0; sane && i < m.string_count[l]; ++i)
                     sane = m.string_key[l][i] < m.pool_used && m.string_value[l][i] < m.pool_used &&
                            strlen(m.pool + m.string_value[l][i]) <= BUDDY_PLUGIN_STRING_MAX;
+            sane = sane && m.setting_count <= BUDDY_PLUGIN_SETTINGS;
+            for (unsigned i = 0; sane && i < m.setting_count; ++i) {
+                const buddy_plugin_setting_t *s = &m.settings[i];
+                char value[BUDDY_PLUGIN_TEXT_MAX + 1];
+                sane = s->type <= BUDDY_PLUGIN_SETTING_TEXT && strlen(s->key) >= 1 && strlen(s->key) <= BUDDY_PLUGIN_KEY_MAX &&
+                       s->label[0] < m.pool_used && (s->type != BUDDY_PLUGIN_SETTING_CHOICE || (s->choice_count >= 2 && s->choice_count <= BUDDY_PLUGIN_CHOICES &&
+                       s->initial >= 0 && s->initial < s->choice_count)) && (s->type != BUDDY_PLUGIN_SETTING_TEXT || s->max_length <= BUDDY_PLUGIN_TEXT_MAX);
+                if (!sane) break;
+                buddy_plugin_setting_default(&m, s, value, sizeof(value));
+                /* Every default is a value its own setting allows. */
+                sane = buddy_plugin_setting_valid(&m, s, value, strlen(value));
+            }
             if (!sane) { check(false, "plugins: fuzz accepted a manifest that breaks its own limits"); free(input); return; }
             (void)buddy_plugin_name(&m, "pl");
         }
         free(input);
+        /* Mutated values for the example's settings: refused, or text each setting allows. */
+        {
+            static buddy_plugin_manifest_t base;
+            static bool ready;
+            if (!ready) { size_t l = plugin_make_manifest(NULL); ready = buddy_plugin_manifest_parse(plugin_json, l, 64, &base) == BUDDY_PLUGIN_OK; }
+            static const char seed[] = "{\"speed\":\"slow\",\"sound\":false,\"count\":7,\"greeting\":\"Yo\"}";
+            char values[160];
+            size_t vl = sizeof(seed) - 1;
+            memcpy(values, seed, vl);
+            for (unsigned edits = 1 + PNEXT() % 3; edits--;) {
+                size_t at = vl ? PNEXT() % vl : 0;
+                switch (PNEXT() % 4) {
+                case 0: values[at] ^= (char)(1u << (PNEXT() % 8)); break;
+                case 1: if (vl) { memmove(values + at, values + at + 1, vl - at - 1); --vl; } break;
+                case 2: {
+                    const char *token = tokens[PNEXT() % (sizeof(tokens) / sizeof(tokens[0]))];
+                    size_t size = strlen(token);
+                    if (vl + size < sizeof(values)) { memmove(values + at + size, values + at, vl - at); memcpy(values + at, token, size); vl += size; }
+                    break;
+                }
+                default: values[at] = (char)(PNEXT() & 0xff); break;
+                }
+            }
+            buddy_plugin_values_t parsed;
+            if (ready && buddy_plugin_values_parse(&base, values, vl, &parsed) == BUDDY_PLUGIN_OK) {
+                ++values_accepted;
+                for (unsigned i = 0; i < parsed.count; ++i)
+                    if (parsed.setting[i] >= base.setting_count ||
+                        !buddy_plugin_setting_valid(&base, &base.settings[parsed.setting[i]], parsed.value[i], strlen(parsed.value[i]))) {
+                        check(false, "plugins: fuzz accepted a setting value its setting does not allow");
+                        return;
+                    }
+            }
+        }
         /* A random header must be refused or describe lengths that add up and fit a slot. */
         uint8_t header[BUDDY_PLUGIN_HEADER_SIZE];
         memcpy(header, BUDDY_PLUGIN_MAGIC, 8);
@@ -226,5 +355,5 @@ static void plugin_fuzz(unsigned iterations)
     char name[96];
     snprintf(name, sizeof(name), "plugins: %u mutated manifests and headers survived (%zu manifests accepted)", iterations, accepted);
     check(true, name);
-    printf("plugin fuzz: %u inputs, %zu manifests accepted\n", iterations, accepted);
+    printf("plugin fuzz: %u inputs, %zu manifests and %zu setting values accepted\n", iterations, accepted, values_accepted);
 }

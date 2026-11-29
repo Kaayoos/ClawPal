@@ -98,6 +98,36 @@ def plugin_table():
                     lines.append(f"    strcpy(m->pool + {pool}, {c_string(text)}); m->{field}[{index}][{n}] = {pool};")
                     pool += len(text.encode("utf-8")) + 1
                 lines.append(f"    m->string_count[{index}] = {n + 1};")
+        # Settings the same way the display's parser keeps them (buddy_plugin_pkg.h).
+        def pooled(text):
+            nonlocal pool
+            lines.append(f"    strcpy(m->pool + {pool}, {c_string(text)});")
+            pool += len(text.encode("utf-8")) + 1
+            return pool - len(text.encode("utf-8")) - 1
+
+        def label(target, value):
+            for index, language in enumerate(("en", "pl")):
+                lines.append(f"    {target}[{index}] = {pooled(value[language]) if value.get(language) else 'BUDDY_PLUGIN_NO_TEXT'};")
+
+        kinds = {"switch": 0, "choice": 1, "number": 2, "text": 3}
+        known = [s for s in spec.get("settings", []) if s.get("type") in kinds]
+        for n, s in enumerate(known):
+            at = f"m->settings[{n}]"
+            lines.append(f"    strcpy({at}.key, {c_string(s['key'])}); {at}.type = {kinds[s['type']]};")
+            label(f"{at}.label", s["label"])
+            if s["type"] == "switch":
+                lines.append(f"    {at}.initial = {1 if s.get('default') else 0};")
+            elif s["type"] == "choice":
+                values = [c["value"] for c in s["choices"]]
+                for i, choice in enumerate(s["choices"]):
+                    lines.append(f"    {at}.choice_value[{i}] = {pooled(choice['value'])};")
+                    label(f"{at}.choice_label[{i}]", choice["label"])
+                lines.append(f"    {at}.choice_count = {len(values)}; {at}.initial = {values.index(s.get('default', values[0]))};")
+            elif s["type"] == "number":
+                lines.append(f"    {at}.min = {s['min']}; {at}.max = {s['max']}; {at}.initial = {s.get('default', s['min'])};")
+            else:
+                lines.append(f"    {at}.max_length = {s.get('max_length', 32)}; {at}.text = {pooled(s.get('default', ''))};")
+        lines.append(f"    m->setting_count = {len(known)};")
         lines.append(f"    m->pool_used = {pool};")
         lines.append("}")
         entries.append(f'    {{"{pid}", manifest_{pid}, sim_plugin_main_{pid}}},')

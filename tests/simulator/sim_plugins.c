@@ -49,9 +49,10 @@ void sim_plugin_http_reply(const char *body) { sim.http_body = body; }
 
 unsigned bp_slot_count(void) { return BUDDY_PLUGIN_SLOTS; }
 
-bool bp_slot_read(unsigned slot, buddy_plugin_manifest_t *manifest, bool *verified, buddy_plugin_error_t *error)
+bool bp_slot_read(unsigned slot, buddy_plugin_manifest_t *manifest, uint32_t *package_size, bool *verified, buddy_plugin_error_t *error)
 {
     if (slot >= BUDDY_PLUGIN_SLOTS || !sim.installed[slot]) return false;
+    *package_size = 8192;
     memset(manifest, 0, sizeof(*manifest));
     sim.installed[slot]->manifest(manifest);
     snprintf(manifest->key, sizeof(manifest->key), "p_%s", manifest->id);
@@ -171,4 +172,9 @@ buddy_plugin_error_t buddy_plugin_manifest_parse(const char *json, size_t length
 {
     (void)json; (void)length; (void)elf_length; (void)out;
     return BUDDY_PLUGIN_ERR_MANIFEST;
+}
+buddy_plugin_error_t buddy_plugin_values_parse(const buddy_plugin_manifest_t *manifest, const char *json, size_t length, buddy_plugin_values_t *out)
+{
+    (void)manifest; (void)json; (void)length; (void)out;
+    return BUDDY_PLUGIN_ERR_SETTINGS;
 }

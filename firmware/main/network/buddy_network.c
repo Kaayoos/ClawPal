@@ -856,8 +856,10 @@ static esp_err_t plugin_error(httpd_req_t *request, buddy_plugin_error_t error)
 static esp_err_t plugins_get_handler(httpd_req_t *request)
 {
     if (require_auth(request) != ESP_OK) return ESP_FAIL;
-    char *body = heap_caps_malloc(4096, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-    if (!body || !buddy_plugins_describe(body, 4096)) { free(body); return httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR, "Plugins"); }
+    /* Six plugins with every name, icon line and setting their manifests allow fit in 64 KB. */
+    enum { DESCRIBE_MAX = 65536 };
+    char *body = heap_caps_malloc(DESCRIBE_MAX, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!body || !buddy_plugins_describe(body, DESCRIBE_MAX)) { free(body); return httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR, "Plugins"); }
     httpd_resp_set_type(request, "application/json");
     esp_err_t result = httpd_resp_sendstr(request, body);
     free(body);
@@ -901,6 +903,30 @@ static esp_err_t plugin_id_handler(httpd_req_t *request)
     if (!found) return httpd_resp_send_err(request, HTTPD_404_NOT_FOUND, "No such plugin");
     httpd_resp_set_type(request, "application/json");
     return httpd_resp_sendstr(request, remove ? "{\"removed\":true}" : "{\"opened\":true}");
+}
+
+/* POST /plugin-settings: {"id":"...","values":{"key":value,...}}. Each value is checked against
+ * the plugin's manifest and kept in the plugin's own storage. */
+static esp_err_t plugin_settings_handler(httpd_req_t *request)
+{
+    if (require_auth(request) != ESP_OK) return ESP_FAIL;
+    if (request->content_len <= 0 || request->content_len > 2048) return httpd_resp_send_err(request, HTTPD_400_BAD_REQUEST, "Invalid settings");
+    uint8_t *body = read_signed_body(request, 1);
+    if (!body) return httpd_resp_send_err(request, HTTPD_400_BAD_REQUEST, "Body does not match its signature");
+    body[request->content_len] = 0;
+    cJSON *root = cJSON_ParseWithLength((const char *)body, request->content_len);
+    free(body);
+    const char *id = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(root, "id"));
+    const cJSON *values = cJSON_GetObjectItemCaseSensitive(root, "values");
+    char *text = id && strlen(id) <= BUDDY_PLUGIN_ID_MAX && cJSON_IsObject(values) ? cJSON_PrintUnformatted(values) : NULL;
+    bool found = false;
+    buddy_plugin_error_t error = text ? buddy_plugins_set_settings(id, text, strlen(text), &found) : BUDDY_PLUGIN_ERR_SETTINGS;
+    cJSON_free(text);
+    cJSON_Delete(root);
+    if (text && !found) return httpd_resp_send_err(request, HTTPD_404_NOT_FOUND, "No such plugin");
+    if (error != BUDDY_PLUGIN_OK) return plugin_error(request, error);
+    httpd_resp_set_type(request, "application/json");
+    return httpd_resp_sendstr(request, "{\"saved\":true}");
 }
 
 /* POST /pin: one pin's picture, a baseline JPEG. Telemetry names the pin; the display keeps
@@ -1175,7 +1201,7 @@ static esp_err_t start_monitor_server(void)
      * at once. With fewer, the least recently used purge could close the telemetry socket and
      * set the PC reconnecting in a loop. 7 + the server's own 3 stay well inside lwIP's 16. */
     config.max_open_sockets = 7;
-    config.max_uri_handlers = 22;
+    config.max_uri_handlers = 23;
     config.lru_purge_enable = true;
     config.close_fn = close_session;
     config.recv_wait_timeout = 3;
@@ -1222,10 +1248,12 @@ static esp_err_t start_monitor_server(void)
     const httpd_uri_t plugin_upload = {.uri = "/plugin", .method = HTTP_POST, .handler = plugin_upload_handler};
     const httpd_uri_t plugin_remove = {.uri = "/plugin-remove", .method = HTTP_POST, .handler = plugin_id_handler};
     const httpd_uri_t plugin_open = {.uri = "/plugin-open", .method = HTTP_POST, .handler = plugin_id_handler};
+    const httpd_uri_t plugin_settings = {.uri = "/plugin-settings", .method = HTTP_POST, .handler = plugin_settings_handler};
     ESP_RETURN_ON_ERROR(httpd_register_uri_handler(monitor_server, &plugins_read), TAG, "Plugins URI");
     ESP_RETURN_ON_ERROR(httpd_register_uri_handler(monitor_server, &plugin_upload), TAG, "Plugin upload URI");
     ESP_RETURN_ON_ERROR(httpd_register_uri_handler(monitor_server, &plugin_remove), TAG, "Plugin remove URI");
     ESP_RETURN_ON_ERROR(httpd_register_uri_handler(monitor_server, &plugin_open), TAG, "Plugin open URI");
+    ESP_RETURN_ON_ERROR(httpd_register_uri_handler(monitor_server, &plugin_settings), TAG, "Plugin settings URI");
     return httpd_register_uri_handler(monitor_server, &snapshot);
 }
 

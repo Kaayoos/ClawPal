@@ -34,6 +34,11 @@ bool buddy_plugins_describe(char *out, size_t size);
  * installed; `result` then gets the JSON answer. */
 buddy_plugin_error_t buddy_plugins_upload(uint32_t offset, const uint8_t *data, uint32_t length, uint32_t total,
                                           char *result, size_t result_size);
+/* Slots there are, slots filled and the bytes their packages take (the firmware info's report). */
+void buddy_plugins_usage(unsigned *slots, unsigned *used, uint32_t *bytes);
+/* POST /plugin-settings: new values for a plugin's settings, a JSON object of `length` bytes.
+ * `found` says whether the plugin is installed. */
+buddy_plugin_error_t buddy_plugins_set_settings(const char *id, const char *values, size_t length, bool *found);
 /* POST /plugin-remove and /plugin-open: by plugin id. */
 bool buddy_plugins_remove_id(const char *id);
 bool buddy_plugins_open_id(const char *id);

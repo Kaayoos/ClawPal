@@ -33,6 +33,13 @@
 #define BUDDY_PLUGIN_LANGUAGES     2u  /* en, pl */
 #define BUDDY_PLUGIN_STRINGS       24u
 #define BUDDY_PLUGIN_STRING_MAX    160u
+/* Settings the PC app shows for a plugin (the manifest's "settings"). Their values live in the
+ * plugin's small storage under each setting's key, as text, and count towards its 8 values. */
+#define BUDDY_PLUGIN_SETTINGS      6u
+#define BUDDY_PLUGIN_CHOICES       6u
+#define BUDDY_PLUGIN_KEY_MAX       15u /* storage keys are 1 to 15 letters, digits or _ */
+#define BUDDY_PLUGIN_TEXT_MAX      64u /* the longest text setting */
+#define BUDDY_PLUGIN_NO_TEXT       0xffffu
 
 typedef enum {
     BUDDY_PLUGIN_OK = 0,
@@ -47,6 +54,7 @@ typedef enum {
     BUDDY_PLUGIN_ERR_FULL,       /* no free slot */
     BUDDY_PLUGIN_ERR_LOAD,       /* the ELF did not load (see the log for the symbol) */
     BUDDY_PLUGIN_ERR_STORAGE,    /* flash could not be read or written */
+    BUDDY_PLUGIN_ERR_SETTINGS,   /* a setting's value is not one the manifest allows */
 } buddy_plugin_error_t;
 
 const char *buddy_plugin_error_name(buddy_plugin_error_t error);
@@ -61,6 +69,24 @@ static inline uint32_t buddy_plugin_manifest_offset(void) { return BUDDY_PLUGIN_
 static inline uint32_t buddy_plugin_signature_offset(const buddy_plugin_layout_t *l) { return BUDDY_PLUGIN_HEADER_SIZE + l->manifest_length; }
 static inline uint32_t buddy_plugin_elf_offset(const buddy_plugin_layout_t *l) { return BUDDY_PLUGIN_HEADER_SIZE + l->manifest_length + l->signature_length; }
 
+typedef enum {
+    BUDDY_PLUGIN_SETTING_SWITCH, /* on or off: stored "1" or "0" */
+    BUDDY_PLUGIN_SETTING_CHOICE, /* one of 2 to 6 values: stored as the value */
+    BUDDY_PLUGIN_SETTING_NUMBER, /* a whole number from min to max: stored in decimal */
+    BUDDY_PLUGIN_SETTING_TEXT,   /* up to max_length bytes of display text: stored as is */
+} buddy_plugin_setting_type_t;
+
+typedef struct {
+    char key[BUDDY_PLUGIN_KEY_MAX + 1];
+    uint8_t type, choice_count, max_length;
+    int32_t min, max;
+    int32_t initial;  /* switch: 0 or 1; choice: the default's index; number: the default */
+    uint16_t text;    /* text: the default, in the pool */
+    uint16_t label[BUDDY_PLUGIN_LANGUAGES];                          /* pool offsets or NO_TEXT */
+    uint16_t choice_value[BUDDY_PLUGIN_CHOICES];
+    uint16_t choice_label[BUDDY_PLUGIN_CHOICES][BUDDY_PLUGIN_LANGUAGES];
+} buddy_plugin_setting_t;
+
 typedef struct {
     char id[BUDDY_PLUGIN_ID_MAX + 1];
     char key[BUDDY_PLUGIN_ID_MAX + 3];   /* "p_" + id: how settings and the shell name the app */
@@ -74,6 +100,8 @@ typedef struct {
     uint8_t boxes[BUDDY_PLUGIN_ICON_BOXES][5]; /* x y w h radius */
     uint8_t string_count[BUDDY_PLUGIN_LANGUAGES];
     uint16_t string_key[BUDDY_PLUGIN_LANGUAGES][BUDDY_PLUGIN_STRINGS], string_value[BUDDY_PLUGIN_LANGUAGES][BUDDY_PLUGIN_STRINGS];
+    uint8_t setting_count;
+    buddy_plugin_setting_t settings[BUDDY_PLUGIN_SETTINGS];
     uint16_t pool_used;
     char pool[BUDDY_PLUGIN_MANIFEST_MAX];
 } buddy_plugin_manifest_t;
@@ -90,6 +118,26 @@ const char *buddy_plugin_string(const buddy_plugin_manifest_t *manifest, const c
 /* The app's name and one-line description in `language`. */
 const char *buddy_plugin_name(const buddy_plugin_manifest_t *manifest, const char *language);
 const char *buddy_plugin_description(const buddy_plugin_manifest_t *manifest, const char *language);
+/* A setting's label, or one of its choices' labels, in `language`, else English. */
+const char *buddy_plugin_setting_label(const buddy_plugin_manifest_t *manifest, const buddy_plugin_setting_t *setting, const char *language);
+const char *buddy_plugin_choice_label(const buddy_plugin_manifest_t *manifest, const buddy_plugin_setting_t *setting, unsigned choice,
+                                      const char *language);
+/* The text a setting stores when nobody has changed it. */
+void buddy_plugin_setting_default(const buddy_plugin_manifest_t *manifest, const buddy_plugin_setting_t *setting, char *out, size_t size);
+/* Whether `value` (stored text, `length` bytes) is one the setting allows now; a value kept
+ * from an older version of the plugin may not be. */
+bool buddy_plugin_setting_valid(const buddy_plugin_manifest_t *manifest, const buddy_plugin_setting_t *setting, const char *value, size_t length);
+
+/* New values for some of a plugin's settings, from the PC: a JSON object of setting keys to
+ * values (true/false, a whole number or a string, by type). Each is checked against the manifest
+ * and turned into the text the plugin's storage keeps. */
+typedef struct {
+    uint8_t count;
+    uint8_t setting[BUDDY_PLUGIN_SETTINGS];
+    char value[BUDDY_PLUGIN_SETTINGS][BUDDY_PLUGIN_TEXT_MAX + 1];
+} buddy_plugin_values_t;
+buddy_plugin_error_t buddy_plugin_values_parse(const buddy_plugin_manifest_t *manifest, const char *json, size_t length, buddy_plugin_values_t *out);
+
 /* Lower-case hex of the first `bytes` bytes of a hash. */
 void buddy_plugin_hex(const uint8_t *hash, unsigned bytes, char *out);
 

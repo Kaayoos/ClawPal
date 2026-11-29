@@ -29,6 +29,7 @@ typedef struct {
     buddy_plugin_error_t error;        /* why the package or its load was refused */
     char missing[48];                  /* the function a failed load could not link */
     bool verified, trusted, off, crashed;
+    uint32_t package_size;
     void *elf;
     uintptr_t code_start, code_end;
     cp_app_t app;
@@ -105,7 +106,7 @@ static void read_slot(unsigned slot)
     if (!s->manifest) return;
     buddy_plugin_error_t error = BUDDY_PLUGIN_OK;
     bool verified = false;
-    if (!bp_slot_read(slot, s->manifest, &verified, &error)) { free(s->manifest); s->manifest = NULL; return; }
+    if (!bp_slot_read(slot, s->manifest, &s->package_size, &verified, &error)) { free(s->manifest); s->manifest = NULL; return; }
     s->error = error;
     s->verified = verified;
     s->trusted = error == BUDDY_PLUGIN_OK && bp_trusted(slot, s->manifest->sha256);
@@ -471,6 +472,12 @@ static void slot_icon(unsigned slot, buddy_icon_pen_t *pen)
     }
     for (unsigned i = 0; i < m->icon_boxes; ++i) buddy_icon_box(pen, m->boxes[i][0], m->boxes[i][1], m->boxes[i][2], m->boxes[i][3], m->boxes[i][4]);
     for (unsigned i = 0; i < m->icon_lines; ++i) buddy_icon_line(pen, m->lines[i][0], m->lines[i][1], m->lines[i][2], m->lines[i][3]);
+    /* The plugin badge: a small plug in the top right corner, so a plugin never passes for a
+     * built-in app. */
+    buddy_icon_box(pen, 74, 2, 24, 24, 6);
+    buddy_icon_line(pen, 81, 8, 81, 13);
+    buddy_icon_line(pen, 91, 8, 91, 13);
+    buddy_icon_line(pen, 86, 18, 86, 21);
 }
 
 static const char *const slot_keys[BUDDY_PLUGIN_SLOTS] = {"p_slot0", "p_slot1", "p_slot2", "p_slot3", "p_slot4", "p_slot5"};
@@ -508,6 +515,8 @@ static void name_slot(unsigned slot)
 }
 
 /* ---- Start ---- */
+static void store_defaults(unsigned slot);
+
 void buddy_plugins_init(void)
 {
     host.count = bp_slot_count();
@@ -516,6 +525,7 @@ void buddy_plugins_init(void)
     int crashed = bp_crashed_slot(sha);
     for (unsigned i = 0; i < host.count; ++i) {
         read_slot(i);
+        store_defaults(i);
         if (filled(i)) ESP_LOGI(TAG, "slot %u: %s %s (%s%s%s)", i, host.slots[i].manifest->id, host.slots[i].manifest->version,
                                 host.slots[i].verified ? "verified" : "unverified", host.slots[i].trusted ? ", trusted" : "",
                                 host.slots[i].off ? ", off" : "");
@@ -543,6 +553,22 @@ static int find_id(const char *id, int except)
     for (unsigned i = 0; i < host.count; ++i)
         if ((int)i != except && filled(i) && !strcmp(host.slots[i].manifest->id, id)) return (int)i;
     return -1;
+}
+
+/* Each setting starts at its default, and a value an earlier version kept that this one no longer
+ * allows goes back to it, so the plugin always reads a value it offered. */
+static void store_defaults(unsigned slot)
+{
+    if (!filled(slot)) return;
+    const buddy_plugin_manifest_t *m = host.slots[slot].manifest;
+    for (unsigned i = 0; i < m->setting_count; ++i) {
+        const buddy_plugin_setting_t *setting = &m->settings[i];
+        char value[BUDDY_PLUGIN_TEXT_MAX + 1];
+        int length = bp_store_get(slot, setting->key, value, sizeof(value) - 1);
+        if (length >= 0 && length < (int)sizeof(value) && buddy_plugin_setting_valid(m, setting, value, (size_t)length)) continue;
+        buddy_plugin_setting_default(m, setting, value, sizeof(value));
+        if (!bp_store_set(slot, setting->key, value, strlen(value))) ESP_LOGW(TAG, "%s: no room for setting %s", m->id, setting->key);
+    }
 }
 
 static struct {
@@ -626,6 +652,7 @@ buddy_plugin_error_t buddy_plugins_upload(uint32_t offset, const uint8_t *data, 
     bool carried = !verified && incoming.previous_trusted && bp_developer();
     if (verified || carried) bp_set_trusted(slot, m->sha256, true);
     read_slot(slot);
+    store_defaults(slot);
     slot_t *s = &host.slots[slot];
     ESP_LOGI(TAG, "installed %s %s in slot %u (%s%s)", m->id, m->version, slot, verified ? "verified" : "unverified",
              carried ? ", trusted by developer mode" : "");
@@ -640,33 +667,183 @@ buddy_plugin_error_t buddy_plugins_upload(uint32_t offset, const uint8_t *data, 
     return BUDDY_PLUGIN_OK;
 }
 
-bool buddy_plugins_describe(char *out, size_t size)
+/* ---- JSON out, bounded ---- */
+typedef struct { char *out; size_t size, used; bool full; } json_out_t;
+
+static void put(json_out_t *j, const char *format, ...) __attribute__((format(printf, 2, 3)));
+static void put(json_out_t *j, const char *format, ...)
+{
+    if (j->full) return;
+    va_list args;
+    va_start(args, format);
+    int n = vsnprintf(j->out + j->used, j->size - j->used, format, args);
+    va_end(args);
+    if (n < 0 || (size_t)n >= j->size - j->used) { j->full = true; return; }
+    j->used += (size_t)n;
+}
+
+/* A JSON string. Manifest text is checked display text; escape what JSON needs. */
+static void put_string(json_out_t *j, const char *value)
+{
+    put(j, "\"");
+    for (const unsigned char *c = (const unsigned char *)value; *c && !j->full; ++c) {
+        if (*c == '"' || *c == '\\') put(j, "\\%c", *c);
+        else if (*c < 0x20) put(j, "\\u%04x", *c);
+        else put(j, "%c", *c);
+    }
+    put(j, "\"");
+}
+
+static const char *const json_languages[BUDDY_PLUGIN_LANGUAGES] = {"en", "pl"};
+
+static void put_label(json_out_t *j, const buddy_plugin_manifest_t *m, const buddy_plugin_setting_t *s, int choice)
+{
+    put(j, "{");
+    for (unsigned i = 0; i < BUDDY_PLUGIN_LANGUAGES; ++i) {
+        put(j, "%s\"%s\":", i ? "," : "", json_languages[i]);
+        put_string(j, choice < 0 ? buddy_plugin_setting_label(m, s, json_languages[i])
+                                 : buddy_plugin_choice_label(m, s, (unsigned)choice, json_languages[i]));
+    }
+    put(j, "}");
+}
+
+/* A setting's current value: what the plugin's storage holds, or the default when that is not a
+ * value the setting allows. */
+static void setting_value(unsigned slot, const buddy_plugin_setting_t *s, char *value, size_t size)
+{
+    const buddy_plugin_manifest_t *m = host.slots[slot].manifest;
+    int length = bp_store_get(slot, s->key, value, size - 1);
+    if (length < 0 || length >= (int)size || !buddy_plugin_setting_valid(m, s, value, (size_t)length))
+        buddy_plugin_setting_default(m, s, value, size);
+    else value[length] = 0;
+}
+
+static void put_setting(json_out_t *j, unsigned slot, const buddy_plugin_setting_t *s)
+{
+    static const char *const types[] = {"switch", "choice", "number", "text"};
+    const buddy_plugin_manifest_t *m = host.slots[slot].manifest;
+    char value[BUDDY_PLUGIN_TEXT_MAX + 1], initial[BUDDY_PLUGIN_TEXT_MAX + 1];
+    setting_value(slot, s, value, sizeof(value));
+    buddy_plugin_setting_default(m, s, initial, sizeof(initial));
+    put(j, "{\"key\":\"%s\",\"type\":\"%s\",\"label\":", s->key, types[s->type]);
+    put_label(j, m, s, -1);
+    switch (s->type) {
+    case BUDDY_PLUGIN_SETTING_SWITCH:
+        put(j, ",\"default\":%s,\"value\":%s", initial[0] == '1' ? "true" : "false", value[0] == '1' ? "true" : "false");
+        break;
+    case BUDDY_PLUGIN_SETTING_NUMBER:
+        put(j, ",\"min\":%ld,\"max\":%ld,\"default\":%s,\"value\":%s", (long)s->min, (long)s->max, initial, value);
+        break;
+    case BUDDY_PLUGIN_SETTING_CHOICE:
+        put(j, ",\"choices\":[");
+        for (unsigned i = 0; i < s->choice_count; ++i) {
+            put(j, "%s{\"value\":\"%s\",\"label\":", i ? "," : "", m->pool + s->choice_value[i]);
+            put_label(j, m, s, (int)i);
+            put(j, "}");
+        }
+        put(j, "],\"default\":\"%s\",\"value\":\"%s\"", initial, value);
+        break;
+    default:
+        put(j, ",\"max_length\":%u,\"default\":", s->max_length);
+        put_string(j, initial);
+        put(j, ",\"value\":");
+        put_string(j, value);
+        break;
+    }
+    put(j, "}");
+}
+
+static void usage(unsigned *used, uint32_t *bytes)
+{
+    *used = 0;
+    *bytes = 0;
+    for (unsigned i = 0; i < host.count; ++i)
+        if (filled(i)) { ++*used; *bytes += host.slots[i].package_size; }
+}
+
+void buddy_plugins_usage(unsigned *slots, unsigned *used, uint32_t *bytes)
 {
     board_lvgl_lock(-1);
-    int used = snprintf(out, size, "{\"api\":\"%d.%d\",\"slots\":%u,\"max_package\":%u,\"developer\":%s,\"plugins\":[",
-                        CLAWPAL_API_MAJOR, CLAWPAL_API_MINOR, host.count, (unsigned)BUDDY_PLUGIN_PACKAGE_MAX, bp_developer() ? "true" : "false");
+    *slots = host.count;
+    usage(used, bytes);
+    board_lvgl_unlock();
+}
+
+bool buddy_plugins_describe(char *out, size_t size)
+{
+    json_out_t j = {.out = out, .size = size};
+    board_lvgl_lock(-1);
+    unsigned used;
+    uint32_t bytes;
+    usage(&used, &bytes);
+    put(&j, "{\"api\":\"%d.%d\",\"slots\":%u,\"used\":%u,\"bytes\":%lu,\"capacity\":%lu,\"max_package\":%u,\"developer\":%s,\"plugins\":[",
+        CLAWPAL_API_MAJOR, CLAWPAL_API_MINOR, host.count, used, (unsigned long)bytes,
+        (unsigned long)host.count * BUDDY_PLUGIN_PACKAGE_MAX, (unsigned)BUDDY_PLUGIN_PACKAGE_MAX, bp_developer() ? "true" : "false");
     bool first = true;
-    for (unsigned i = 0; i < host.count && used > 0 && (size_t)used < size; ++i) {
+    for (unsigned i = 0; i < host.count && !j.full; ++i) {
         if (!filled(i)) continue;
         const slot_t *s = &host.slots[i];
-        char hash[65], name[80];
-        buddy_plugin_hex(s->manifest->sha256, 32, hash);
-        /* Names are checked display text; escape what JSON needs. */
-        size_t n = 0;
-        for (const char *c = s->manifest->name; *c && n + 2 < sizeof(name); ++c) { if (*c == '"' || *c == '\\') name[n++] = '\\'; name[n++] = *c; }
-        name[n] = 0;
+        const buddy_plugin_manifest_t *m = s->manifest;
+        char hash[65];
+        buddy_plugin_hex(m->sha256, 32, hash);
         const char *state = s->error != BUDDY_PLUGIN_OK ? "refused" : s->off ? "off" : !s->trusted ? "untrusted" : s->elf ? "running" : "ready";
-        used += snprintf(out + used, size - (size_t)used,
-                         "%s{\"id\":\"%s\",\"name\":\"%s\",\"version\":\"%s\",\"api\":\"%u.%u\",\"slot\":%u,\"size\":%lu,\"sha256\":\"%s\","
-                         "\"verified\":%s,\"trusted\":%s,\"state\":\"%s\",\"error\":\"%s\",\"missing\":\"%s\"}",
-                         first ? "" : ",", s->manifest->id, name, s->manifest->version, s->manifest->api_major, s->manifest->api_minor, i,
-                         (unsigned long)s->manifest->elf_size, hash, s->verified ? "true" : "false", s->trusted ? "true" : "false", state,
-                         buddy_plugin_error_name(s->error), s->missing);
+        put(&j, "%s{\"id\":\"%s\",\"key\":\"%s\",\"name\":", first ? "" : ",", m->id, m->key);
+        put_string(&j, m->name);
+        put(&j, ",\"names\":{");
+        for (unsigned k = 0; k < BUDDY_PLUGIN_LANGUAGES; ++k) {
+            put(&j, "%s\"%s\":", k ? "," : "", json_languages[k]);
+            put_string(&j, buddy_plugin_name(m, json_languages[k]));
+        }
+        put(&j, "},\"description\":{");
+        for (unsigned k = 0; k < BUDDY_PLUGIN_LANGUAGES; ++k) {
+            put(&j, "%s\"%s\":", k ? "," : "", json_languages[k]);
+            put_string(&j, buddy_plugin_description(m, json_languages[k]));
+        }
+        put(&j, "},\"author\":");
+        put_string(&j, m->author);
+        put(&j, ",\"version\":\"%s\",\"api\":\"%u.%u\",\"slot\":%u,\"size\":%lu,\"package\":%lu,\"sha256\":\"%s\","
+            "\"verified\":%s,\"trusted\":%s,\"state\":\"%s\",\"error\":\"%s\",\"missing\":\"%s\",\"icon\":{\"lines\":[",
+            m->version, m->api_major, m->api_minor, i, (unsigned long)m->elf_size, (unsigned long)s->package_size, hash,
+            s->verified ? "true" : "false", s->trusted ? "true" : "false", state, buddy_plugin_error_name(s->error), s->missing);
+        for (unsigned k = 0; k < m->icon_lines; ++k)
+            put(&j, "%s[%u,%u,%u,%u]", k ? "," : "", m->lines[k][0], m->lines[k][1], m->lines[k][2], m->lines[k][3]);
+        put(&j, "],\"boxes\":[");
+        for (unsigned k = 0; k < m->icon_boxes; ++k)
+            put(&j, "%s[%u,%u,%u,%u,%u]", k ? "," : "", m->boxes[k][0], m->boxes[k][1], m->boxes[k][2], m->boxes[k][3], m->boxes[k][4]);
+        put(&j, "]},\"settings\":[");
+        for (unsigned k = 0; k < m->setting_count; ++k) {
+            if (k) put(&j, ",");
+            put_setting(&j, i, &m->settings[k]);
+        }
+        put(&j, "]}");
         first = false;
     }
-    if (used > 0 && (size_t)used < size) used += snprintf(out + used, size - (size_t)used, "]}");
+    put(&j, "]}");
     board_lvgl_unlock();
-    return used > 0 && (size_t)used < size;
+    return !j.full;
+}
+
+buddy_plugin_error_t buddy_plugins_set_settings(const char *id, const char *values, size_t length, bool *found)
+{
+    *found = false;
+    buddy_plugin_values_t *parsed = alloc_large(sizeof(*parsed));
+    if (!parsed) return BUDDY_PLUGIN_ERR_STORAGE;
+    board_lvgl_lock(-1);
+    int slot = find_id(id, -1);
+    *found = slot >= 0;
+    buddy_plugin_error_t error = slot < 0 ? BUDDY_PLUGIN_ERR_SETTINGS : buddy_plugin_values_parse(host.slots[slot].manifest, values, length, parsed);
+    for (unsigned i = 0; error == BUDDY_PLUGIN_OK && i < parsed->count; ++i)
+        if (!bp_store_set((unsigned)slot, host.slots[slot].manifest->settings[parsed->setting[i]].key, parsed->value[i], strlen(parsed->value[i])))
+            error = BUDDY_PLUGIN_ERR_STORAGE;
+    if (error == BUDDY_PLUGIN_OK) {
+        ESP_LOGI(TAG, "%s: %u settings changed from the PC", id, parsed->count);
+        /* The theme hook redraws for a new look or language; new settings change the same things. */
+        if (host.slots[slot].created) CALL(slot, theme);
+        buddy_ui_refresh_status();
+    }
+    board_lvgl_unlock();
+    free(parsed);
+    return error;
 }
 
 bool buddy_plugins_remove_id(const char *id)
