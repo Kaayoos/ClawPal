@@ -34,7 +34,8 @@ typedef struct {
     void (*create)(lv_obj_t *page);
     /* The page shows or hides. */
     void (*show)(bool shown);
-    /* The look or language changed: recolour from cp_color and reset text. */
+    /* The look or language changed, or the user changed one of the plugin's settings on the PC
+     * (API.md, Settings): recolour from cp_color, reset text and read settings again. */
     void (*theme)(void);
     /* Once a second, and once per telemetry frame from the PC (cp_pc_connected says whether one
      * is there). */
@@ -113,7 +114,8 @@ uint32_t cp_random(void);
 /* A line in the display's log, prefixed with the plugin's id. */
 void cp_log(const char *format, ...) __attribute__((format(printf, 1, 2)));
 
-/* ---- Small storage: up to 8 values of up to 256 bytes, kept until the plugin is removed ---- */
+/* ---- Small storage: up to 8 values of up to 256 bytes, kept until the plugin is removed ----
+ * The manifest's settings live here too, as text under their keys (API.md, Settings). */
 /* The value's length, or -1 when there is none. Keys are 1 to 15 letters, digits or _. */
 int cp_store_get(const char *key, void *buffer, size_t size);
 bool cp_store_set(const char *key, const void *value, size_t length);

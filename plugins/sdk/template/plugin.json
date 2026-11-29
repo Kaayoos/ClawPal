@@ -1,0 +1,26 @@
+{
+  "id": "@ID@",
+  "name": "@NAME@",
+  "version": "0.1.0",
+  "author": "",
+  "sources": ["main.c"],
+  "icon": {
+    "boxes": [[18, 22, 64, 56, 12]],
+    "lines": [[34, 42, 66, 42], [34, 56, 58, 56]]
+  },
+  "settings": [
+    {"key": "greeting", "type": "text", "label": {"en": "Greeting", "pl": "Powitanie"}, "max_length": 24, "default": "Hello!"}
+  ],
+  "strings": {
+    "en": {
+      "description": "My first ClawPal plugin",
+      "button": "Tap me",
+      "taps": "Tapped %lu times"
+    },
+    "pl": {
+      "description": "Moja pierwsza wtyczka ClawPal",
+      "button": "Dotknij",
+      "taps": "Dotknięto %lu razy"
+    }
+  }
+}

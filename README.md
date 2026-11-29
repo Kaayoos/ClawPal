@@ -301,6 +301,7 @@ You need ESP-IDF 5.5.2, .NET SDK 8.0.425 and Python 3.12. Firmware binaries and 
 - [Display and PC app protocol](docs/PROTOCOL.md), for hardware mods
 - [Adding an app](docs/ADDING-AN-APP.md), from a first example to the display
 - [Plugins](docs/PLUGINS.md): native apps installed on the display, their trust model and SDK
+- [Your first plugin](docs/FIRST-PLUGIN.md): from the SDK zip to a plugin running on your display
 - [Contributing](CONTRIBUTING.md)
 
 <a href="https://github.com/Kaayoos/clawpal/releases/latest"><img src="assets/readme/close.webp" width="100%" alt="Put a crab on your desk. Free and open source under GPLv3. Get a Waveshare 4.3B, print its case, plug it in and the installer does the rest. Download for Windows."></a>

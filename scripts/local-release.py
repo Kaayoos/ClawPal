@@ -189,7 +189,25 @@ def validate_payload(folder, ver, catalog):
         require((model['Id'] + '\0').encode() in data and (ver + '\0').encode() in data, 'Firmware identity/version mismatch.')
         require(sha(image) == item['sha256'], 'Firmware checksum mismatch.')
         names.append(image.name)
+    names.append(plugin_sdk(folder))
     return names
+
+
+def plugin_sdk(folder):
+    """The plugin SDK zip (scripts/package-plugin-sdk.py): exactly one, holding the tool and the
+    API header of the version its name gives."""
+    found = sorted(Path(folder).glob('clawpal-plugin-sdk-*.zip'))
+    require(len(found) == 1, 'Expected one plugin SDK zip (python scripts/package-plugin-sdk.py).')
+    match = re.fullmatch(r'clawpal-plugin-sdk-(\d+)\.(\d+)\.zip', found[0].name)
+    require(match is not None, 'Wrong plugin SDK file name.')
+    root = found[0].name[:-4]
+    with zipfile.ZipFile(found[0]) as sdk:
+        names = set(sdk.namelist())
+        require({root + '/plugin.py', root + '/include/clawpal_plugin.h', root + '/API.md'} <= names, 'Incomplete plugin SDK.')
+        header = sdk.read(root + '/include/clawpal_plugin.h').decode('utf-8')
+    require(re.search(rf'^#define CLAWPAL_API_MAJOR {match.group(1)}$', header, re.M) and re.search(rf'^#define CLAWPAL_API_MINOR {match.group(2)}$', header, re.M),
+            'Plugin SDK name and API version differ.')
+    return found[0].name
 
 
 def sdk_archive(destination):
@@ -232,6 +250,9 @@ def prepare(output=None, ci=False):
     ver, commit = preflight(ci)
     catalog = json.loads((ROOT / 'boards/catalog.json').read_text(encoding='utf-8'))
     dist = ROOT / 'dist'
+    # Release Actions packages the plugin SDK before this; a local release does it here.
+    if not any(dist.glob('clawpal-plugin-sdk-*.zip')):
+        subprocess.run([sys.executable, str(ROOT / 'scripts/package-plugin-sdk.py'), '--out', str(dist)], check=True)
     names = validate_payload(dist, ver, catalog)
     output = Path(output) if output is not None else dist / 'releases' / ('v' + ver)
     assets = output / 'assets'
