@@ -66,6 +66,8 @@ jobs:
           trap 'rm -f "$key"' EXIT
           printf '%s\n' "$SIGNING_KEY" > "$key"
           python scripts/sign-firmware.py --payload --key "$key"
+          # Signing pads each image; every board must still keep 256 KB of its OTA slot free.
+          python scripts/check-image-space.py
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: ClawPal-firmware-payload

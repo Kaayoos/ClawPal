@@ -21,4 +21,6 @@ for board in selected:
  if sign:subprocess.run([sys.executable,str(root/'scripts/sign-firmware.py'),str(build/'clawpal.bin')],check=True)
  else:print('Unsigned build: a display cannot start it, even over USB. Set CLAWPAL_SIGNING_KEY to sign it.')
  subprocess.run([sys.executable,str(root/'scripts/package-firmware.py'),'--board',board,'--build',str(build)],check=True)
+# Every packaged board's room left in its OTA slot, together; fails under 256 KB.
+if args.all:subprocess.run([sys.executable,str(root/'scripts/check-image-space.py')],check=True)
 subprocess.run([sys.executable,str(root/'scripts/collect-sdk-licenses.py')],check=True)
