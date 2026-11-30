@@ -80,14 +80,10 @@ def tool(name):
 
 
 def cjson_dir():
-    """cJSON's header: the SDK zip's own copy, else ESP-IDF's."""
-    if (SDK / "cjson" / "cJSON.h").exists():
-        return SDK / "cjson"
-    idf = os.environ.get("IDF_PATH")
-    path = pathlib.Path(idf) / "components" / "json" / "cJSON" if idf else None
-    if not path or not (path / "cJSON.h").exists():
-        sys.exit("cJSON.h not found: use the SDK zip, or set IDF_PATH to ESP-IDF 5.5.2")
-    return path
+    """cJSON's header, as ESP-IDF 5.5.2 has it: it ships in the SDK (cjson/)."""
+    if not (SDK / "cjson" / "cJSON.h").exists():
+        sys.exit("cjson/cJSON.h is missing from the SDK")
+    return SDK / "cjson"
 
 
 def lvgl_dir():
@@ -99,7 +95,7 @@ def lvgl_dir():
     sys.exit("LVGL's headers are missing: use the SDK zip or ClawPal's source tree")
 
 
-def compile_elf(source_dir, sources, out_dir):
+def compile_elf(source_dir, sources, out_dir, minor=None):
     gcc = tool("gcc")
     out_dir.mkdir(parents=True, exist_ok=True)
     elf = out_dir / "plugin.elf"
@@ -108,6 +104,7 @@ def compile_elf(source_dir, sources, out_dir):
              "-ffunction-sections", "-fdata-sections", "-fvisibility=hidden", "-fstrict-volatile-bitfields",
              "-fno-jump-tables", "-fno-tree-switch-conversion",
              '-DLV_CONF_KCONFIG_EXTERNAL_INCLUDE="sdkconfig.h"', "-DLV_CONF_INCLUDE_SIMPLE", "-DCLAWPAL_PLUGIN_BUILD=1",
+             *([f"-DCLAWPAL_PLUGIN_API_MINOR={minor}"] if minor is not None else []),
              f"-I{SDK / 'include'}", f"-I{lvgl}", f"-I{lvgl / 'src'}", f"-I{cjson_dir()}"]
     link = ["-nostdlib", "-nostartfiles", "-shared", "-Wl,-e,clawpal_plugin_main", "-Wl,--gc-sections",
             "-Wl,--strip-debug", "-Wl,--strip-discarded"]
@@ -143,16 +140,29 @@ def imports(elf):
     return sorted({line.split()[-1] for line in out.splitlines() if line.strip()})
 
 
+# Calls the compiler makes by itself: a plugin may never name them in its source.
+COMPILER_CALLS = {"strcpy": 'snprintf(buffer, size, "%s", "text") or sprintf with "%s"', "stpcpy": "string copies",
+                  "memcpy": "struct copies", "memset": "zeroing a struct or array", "strlen": "string handling",
+                  "memmove": "overlapping copies", "strcat": "string building", "memchr": "strchr on a known length"}
+
+
 def check_imports(elf, minor):
+    """Every import must be one the display exports; returns the oldest API minor that has them
+    all. A call the API doesn't have, or one newer than the SDK, stops the build with its name."""
     known = exports()
-    problems = []
+    problems, needs = [], 0
     for name in imports(elf):
         if name not in known:
-            problems.append(f"{name} is not part of the plugin API")
+            hint = f" (the compiler calls it for {COMPILER_CALLS[name]})" if name in COMPILER_CALLS else ""
+            problems.append(f"{name}: not part of the plugin API {api_version()[0]}.{minor}{hint}")
         elif known[name] > minor:
-            problems.append(f"{name} needs API minor {known[name]}")
+            problems.append(f"{name}: added in API {api_version()[0]}.{known[name]}, newer than this SDK")
+        else:
+            needs = max(needs, known[name])
     if problems:
-        sys.exit("the plugin calls what the display doesn't export:\n  " + "\n  ".join(problems))
+        sys.exit("the plugin calls what the display doesn't export, so no display could load it:" + chr(10) + "  " +
+                 (chr(10) + "  ").join(problems) + chr(10) + "See API.md for what a plugin may call.")
+    return needs
 
 
 def check_spec(spec):
@@ -173,6 +183,20 @@ def check_spec(spec):
         for key, value in table.items():
             if not re.match(r"^[a-z0-9_]{1,23}$", key) or not isinstance(value, str) or not 1 <= len(value.encode()) <= 160:
                 problems.append(f"strings.{language}.{key}: a key of a-z 0-9 _ and 1 to 160 bytes of text")
+    permissions = spec.get("permissions", [])
+    if (not isinstance(permissions, list) or len(permissions) > 8 or len(set(map(str, permissions))) != len(permissions) or
+            any(not isinstance(w, str) or not KEY_PATTERN.match(w) for w in permissions)):
+        problems.append("permissions: up to 8 different words of a-z, 0-9 and _ (network, storage, settings, autoload)")
+    domains = spec.get("domains", [])
+    if not isinstance(domains, list) or len(domains) > 8:
+        problems.append("domains: a list of at most 8")
+        domains = []
+    for n, d in enumerate(domains):
+        host = d.get("host") if isinstance(d, dict) else None
+        if not isinstance(host, str) or not re.match(r"^(\*\.)?[a-z0-9.-]{1,61}$", host) or len(host) > 63:
+            problems.append(f"domains[{n}].host: a lower-case host name such as api.example.com or *.example.com")
+        if isinstance(d, dict) and len(str(d.get("why", "")).encode()) > 160:
+            problems.append(f"domains[{n}].why: at most 160 bytes")
     settings = spec.get("settings", [])
     if not isinstance(settings, list) or len(settings) > 6:
         problems.append("settings: a list of at most 6")
@@ -229,7 +253,7 @@ def check_spec(spec):
 def manifest_for(spec, elf_bytes, api):
     manifest = {"format": 1, "id": spec["id"], "name": spec["name"], "version": spec["version"], "author": spec.get("author", ""),
                 "api": f"{api[0]}.{api[1]}", "size": len(elf_bytes), "sha256": hashlib.sha256(elf_bytes).hexdigest()}
-    for key in ("autoload", "icon", "strings", "settings"):
+    for key in ("autoload", "icon", "strings", "settings", "permissions", "domains"):
         if key in spec:
             manifest[key] = spec[key]
     return json.dumps(manifest, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
@@ -256,11 +280,28 @@ def build(directory):
     directory = pathlib.Path(directory).resolve()
     spec = json.loads((directory / "plugin.json").read_text(encoding="utf-8-sig"))
     check_spec(spec)
-    api = api_version()
+    sdk = api_version()
     out = directory / "build"
-    elf = compile_elf(directory, spec.get("sources", ["main.c"]), out)
-    check_imports(elf, api[1])
+    sources = spec.get("sources", ["main.c"])
+    elf = compile_elf(directory, sources, out)
+    needs = check_imports(elf, sdk[1])
+    # plugin.json may ask for a newer minor than the calls need (for a hook added later), never
+    # an older one.
+    declared = re.fullmatch(r"(\d+)\.(\d+)", str(spec.get("api", "")))
+    if declared and int(declared.group(1)) != sdk[0]:
+        sys.exit(f"plugin.json says API {spec['api']}, but this SDK is API {sdk[0]}.{sdk[1]}")
+    if declared and int(declared.group(2)) < needs:
+        newer = sorted(n for n in imports(elf) if exports().get(n, 0) > int(declared.group(2)))
+        sys.exit(f"plugin.json says API {spec['api']}, but {', '.join(newer)} need API {sdk[0]}.{needs}: change \"api\" to \"{sdk[0]}.{needs}\"")
+    if declared and int(declared.group(2)) > sdk[1]:
+        sys.exit(f"plugin.json says API {spec['api']}, newer than this SDK's {sdk[0]}.{sdk[1]}")
+    minor = max(needs, int(declared.group(2)) if declared else 0)
+    # Stamped with the oldest minor that has what the plugin calls, so older displays run it.
+    if minor != sdk[1]:
+        elf = compile_elf(directory, sources, out, minor)
+        check_imports(elf, minor)
     check_layout(elf)
+    api = (sdk[0], minor)
     elf_bytes = elf.read_bytes()
     data = package(manifest_for(spec, elf_bytes, api), elf_bytes)
     target = out / f"{spec['id']}.clawpal-plugin"

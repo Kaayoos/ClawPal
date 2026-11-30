@@ -68,7 +68,10 @@ CLAWPAL_PLUGIN(app)
 - **Remember things.** `cp_store_set` and `cp_store_get` keep up to eight values of up to 256
   bytes until the plugin is removed.
 - **Fetch from the web.** `cp_http_get(url, max_bytes, done, user)` makes one HTTPS request at a
-  time and calls `done` on the UI thread.
+  time and calls `done` on the UI thread. Read the reply with `cp_json_number(body, length,
+  "main.temp", &value)` and its friends.
+- **Know where and when.** `cp_location(&place)` gives the place the user set for Weather, and
+  `cp_clock_24h()` says whether times should be 24-hour.
 - **Write to the log.** `cp_log("...")` writes to the display's serial log, prefixed with your
   plugin's id.
 - **Timers and animations.** Use LVGL's `lv_timer_create` and `lv_anim_start`. The display stops
@@ -104,7 +107,20 @@ units[n > 0 ? n : 0] = 0;
 Settings count towards the eight stored values. A display with older firmware ignores them, so
 always have a fallback.
 
-## 6. The icon
+## 6. Say what it uses
+
+Before installing, the PC app shows what your plugin says it does. Declare it in `plugin.json`:
+
+```json
+"permissions": ["network", "storage", "settings"],
+"domains": [{"host": "api.open-meteo.com", "why": "Today's forecast for your place"}]
+```
+
+The words are `network`, `storage`, `settings` and `autoload`. List every host your plugin
+connects to, with one honest line on why. The display doesn't enforce these; they're how people
+decide whether to trust your plugin.
+
+## 7. The icon
 
 The icon is line art on a 100 × 100 grid, in `plugin.json`:
 
@@ -116,16 +132,17 @@ The icon is line art on a 100 × 100 grid, in `plugin.json`:
 24). The display draws a small plug badge in the top right corner of every plugin's icon, so
 keep that corner (from x 72, up to y 28) clear.
 
-## 7. Limits worth knowing
+## 8. Limits worth knowing
 
 - A package is at most 252 KB, and a display holds six plugins.
 - Plugins run with full access to the display, its Wi-Fi and your network. A plugin that crashes
   the display, or freezes its screen for 15 seconds, is turned off when the display restarts.
   The display then says so and offers **Turn back on** or **Remove**.
-- The display refuses a plugin built for a newer API minor than its firmware has. Build with the
-  oldest SDK that has what you need.
+- The display refuses a plugin built for a newer API minor than its firmware has. `plugin.py`
+  stamps the oldest version that has what your plugin calls, so it runs on as many displays as
+  it can.
 
-## 8. Share it
+## 9. Share it
 
 Send the `.clawpal-plugin` file. Others install it from the PC app (**Settings > Plugins >
 Install plugin from file**) and tap Trust on their display. A plugin gallery with reviewed,

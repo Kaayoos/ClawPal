@@ -4,6 +4,8 @@
   "version": "1.0.0",
   "author": "ClawPal examples",
   "sources": ["hello.c"],
+  "permissions": ["network", "storage", "settings"],
+  "domains": [{"host": "api.github.com", "why": "One line of GitHub's zen when you ask for it"}],
   "icon": {
     "boxes": [[16, 26, 68, 48, 10]],
     "lines": [[30, 40, 30, 60], [44, 40, 44, 60], [30, 50, 44, 50], [56, 40, 56, 60], [56, 60, 70, 60], [36, 74, 64, 74]]

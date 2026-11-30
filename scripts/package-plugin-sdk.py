@@ -1,14 +1,13 @@
 """The plugin SDK as one zip for people outside ClawPal's source tree (docs/FIRST-PLUGIN.md):
 dist/clawpal-plugin-sdk-<API major>.<minor>.zip, attached to each release.
 
-    python scripts/package-plugin-sdk.py [--out dist] [--cjson <folder with cJSON.h>]
+    python scripts/package-plugin-sdk.py [--out dist]
 
 It holds plugins/sdk (plugin.py, the headers, the export list, the API list and the template),
 the Hello example, the guides, and the LVGL 8.4 and cJSON headers a plugin compiles against, with
 their licences. The compiler is not included: it is ESP-IDF 5.5.2's xtensa-esp32s3-elf-gcc.
 Entries carry a fixed date, so the same sources give the same zip."""
 import argparse
-import os
 import pathlib
 import re
 import sys
@@ -26,15 +25,7 @@ def api_version():
             int(re.search(r"#define CLAWPAL_API_MINOR (\d+)", text).group(1)))
 
 
-def cjson_folder(given):
-    for folder in filter(None, [given, os.environ.get("IDF_PATH") and pathlib.Path(os.environ["IDF_PATH"]) / "components/json/cJSON"]):
-        folder = pathlib.Path(folder)
-        if (folder / "cJSON.h").is_file() and (folder / "LICENSE").is_file():
-            return folder
-    sys.exit("cJSON's header was not found: pass --cjson or set IDF_PATH to ESP-IDF 5.5.2")
-
-
-def files(cjson):
+def files():
     """(path in the zip, source file) for everything the SDK holds."""
     yield "plugin.py", SDK / "plugin.py"
     yield "README.md", SDK / "README.md"
@@ -52,8 +43,8 @@ def files(cjson):
     yield "lvgl/LICENCE.txt", LVGL / "LICENCE.txt"
     for header in sorted((LVGL / "src").rglob("*.h")):
         yield "lvgl/" + header.relative_to(LVGL).as_posix(), header
-    yield "cjson/cJSON.h", cjson / "cJSON.h"
-    yield "cjson/LICENSE", cjson / "LICENSE"
+    yield "cjson/cJSON.h", SDK / "cjson" / "cJSON.h"
+    yield "cjson/LICENSE", SDK / "cjson" / "LICENSE"
 
 
 def check_api_list():
@@ -68,7 +59,6 @@ def check_api_list():
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--out", type=pathlib.Path, default=ROOT / "dist")
-    parser.add_argument("--cjson", type=pathlib.Path)
     args = parser.parse_args()
     check_api_list()
     major, minor = api_version()
@@ -80,7 +70,7 @@ def main():
     partial = target.with_name(target.name + ".partial")
     count = 0
     with zipfile.ZipFile(partial, "w", compression=zipfile.ZIP_DEFLATED) as archive:
-        for path, source in files(cjson_folder(args.cjson)):
+        for path, source in files():
             if not source.is_file():
                 sys.exit(f"missing from the SDK: {source}")
             info = zipfile.ZipInfo(f"{name}/{path}", STAMP)

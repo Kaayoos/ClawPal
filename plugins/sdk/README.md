@@ -11,7 +11,8 @@ Everything needed to write, build and install a native plugin for a ClawPal disp
 | `clawpal_exports.h` | Every function a plugin may call, by API minor; `plugin.py` checks against it |
 | `API.md` | The stable API list per version, and the manifest's settings |
 | `template/` | What `plugin.py new` copies: `plugin.json` and `main.c` |
-| `lvgl/`, `cjson/` | (SDK zip only) LVGL 8.4's and cJSON's headers, with their licences |
+| `cjson/` | cJSON's header as the firmware has it (MIT), for `#include "cJSON.h"` |
+| `lvgl/` | (SDK zip only) LVGL 8.4's headers, with its licence |
 | `examples/hello/` | (SDK zip only; in the source tree it is `plugins/examples/hello`) |
 
 ## Quick start
