@@ -330,19 +330,19 @@ licence until then.
 
 ## Space per board
 
-Firmware 0.15.0 with plugins and their settings, built and signed for every board on
-2026-11-29. "Image" is the app before signing pads it; the signed image is 2,691,072 bytes on
-each, and "left" is the smallest OTA slot less that, as `scripts/check-image-space.py` prints it.
-Plugin settings, the fuller plugin list and the badge added about 5.7 KB over the first version. Every board's LVGL
-configuration is identical and matches `plugins/sdk/include/sdkconfig.h`.
+Firmware 0.15.0 with plugin API 1.1, built and signed for every board on 2026-11-30. "Image" is
+the app before signing pads it; signing pads it to 2,691,072 bytes (2,756,608 on the Guition,
+M5Stack and LCDwiki boards), and "left" is the smallest OTA slot less that, as
+`scripts/check-image-space.py` prints it. API 1.1's C library and math exports added about 30 KB.
+Every board's LVGL configuration is identical and matches `plugins/sdk/include/sdkconfig.h`.
 
 | Board | Image | OTA slot | Left in the slot | Plugin storage |
 | --- | --- | --- | --- | --- |
-| Guition ESP32-4848S040C-I (`guition-esp32-4848s040c-i`) | 2,663,180 B | 0x3F0000 | 1,437,696 B | 6 × 256 KiB (16 MB layout) |
-| LCDwiki ES3C28P (`lcdwiki-es3c28p`) | 2,666,428 B | 0x3F0000 | 1,437,696 B | 6 × 256 KiB (16 MB layout) |
-| M5Stack CoreS3 (`m5stack-cores3`) | 2,663,888 B | 0x3F0000 | 1,437,696 B | 6 × 256 KiB (16 MB layout) |
-| Waveshare 2.8C (`waveshare-esp32-s3-touch-lcd-2.8c`) | 2,653,904 B | 0x3F0000 | 1,437,696 B | 6 × 256 KiB (16 MB layout) |
-| Waveshare 4.3B (`waveshare-esp32-s3-touch-lcd-4.3b`) | 2,648,812 B | 0x3F0000 | 1,437,696 B | 6 × 256 KiB (16 MB layout) |
-| Waveshare 5 (`waveshare-esp32-s3-touch-lcd-5`) | 2,648,820 B | 0x3F0000 | 1,437,696 B | 6 × 256 KiB (16 MB layout) |
-| Waveshare 7, 16 MB (`waveshare-esp32-s3-touch-lcd-7-16mb`) | 2,648,788 B | 0x3F0000 | 1,437,696 B | 6 × 256 KiB (16 MB layout) |
-| Waveshare 7, 8 MB (`waveshare-esp32-s3-touch-lcd-7-8mb`) | 2,648,820 B | 0x300000 | 454,656 B | 6 × 256 KiB (8 MB layout) |
+| Guition ESP32-4848S040C-I (`guition-esp32-4848s040c-i`) | 2,693,712 B | 0x3F0000 | 1,372,160 B | 6 × 256 KiB (16 MB layout) |
+| LCDwiki ES3C28P (`lcdwiki-es3c28p`) | 2,696,976 B | 0x3F0000 | 1,372,160 B | 6 × 256 KiB (16 MB layout) |
+| M5Stack CoreS3 (`m5stack-cores3`) | 2,694,468 B | 0x3F0000 | 1,372,160 B | 6 × 256 KiB (16 MB layout) |
+| Waveshare 2.8C (`waveshare-esp32-s3-touch-lcd-2.8c`) | 2,686,976 B | 0x3F0000 | 1,437,696 B | 6 × 256 KiB (16 MB layout) |
+| Waveshare 4.3B (`waveshare-esp32-s3-touch-lcd-4.3b`) | 2,679,296 B | 0x3F0000 | 1,437,696 B | 6 × 256 KiB (16 MB layout) |
+| Waveshare 5 (`waveshare-esp32-s3-touch-lcd-5`) | 2,679,304 B | 0x3F0000 | 1,437,696 B | 6 × 256 KiB (16 MB layout) |
+| Waveshare 7, 16 MB (`waveshare-esp32-s3-touch-lcd-7-16mb`) | 2,679,272 B | 0x3F0000 | 1,437,696 B | 6 × 256 KiB (16 MB layout) |
+| Waveshare 7, 8 MB (`waveshare-esp32-s3-touch-lcd-7-8mb`) | 2,679,320 B | 0x300000 | 454,656 B | 6 × 256 KiB (8 MB layout) |
