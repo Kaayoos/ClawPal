@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text.Json;
 
 namespace ClawPal.Companion;
@@ -7,6 +8,8 @@ namespace ClawPal.Companion;
    settings and Remove, Install from a file, and the place the gallery will take. */
 internal sealed partial class SettingsForm
 {
+    /* The reviewed plugin catalog (Kaayoos/clawpal-plugins): what it holds and how to install. */
+    private const string PluginCatalogUrl = "https://github.com/Kaayoos/clawpal-plugins";
     private PluginList? plugins;
     /* Each plugin's unsaved setting values by plugin id, sent to the display on Save. */
     private readonly Dictionary<string, Dictionary<string, string>> pluginValues = new();
@@ -23,9 +26,13 @@ internal sealed partial class SettingsForm
         var install = new ClawButton() { Text = L.Text("plugin_install_button"), Primary = true };
         var actions = p.Add(new ClawSection(L.Text("plugins_add_title"), L.Text("plugins_note")));
         actions.Add(Row(0, (install, 280)));
-        /* The gallery goes here once there is a catalog to browse. */
+        /* Until the gallery is built into this page, it links to the reviewed catalog, where each
+           plugin's .clawpal-plugin file is downloaded and then installed with the button above. */
         var gallery = p.Add(new ClawCard(L.Text("plugins_gallery_title")));
-        gallery.Add(Note(L.Text("plugins_gallery_note")));
+        gallery.Add(Note(L.Text("plugins_gallery_note")), 12);
+        var browse = new ClawButton() { Text = L.Text("plugins_gallery_browse") };
+        browse.Click += (_, _) => { if (!preview) Process.Start(new ProcessStartInfo(PluginCatalogUrl) { UseShellExecute = true }); };
+        gallery.Add(Row(0, (browse, 280)));
         var client = new PluginClient(config);
 
         void Show(PluginList? display, string? problem)
