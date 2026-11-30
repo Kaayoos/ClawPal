@@ -6,7 +6,15 @@ namespace ClawPal.Companion;
 
 /* Plugin packages and the display's plugin list (docs/PLUGINS.md), kept free of Windows APIs and
    strings so the protocol tests can run them. Plugins.cs talks to the display. */
-internal sealed record PluginPackage(string Id, string Name, string Version, string Author, string Api, bool Signed, byte[] Data);
+internal sealed record PluginPackage(string Id, string Name, string Version, string Author, string Api, bool Signed, byte[] Data)
+{
+    /* What the author declares; nothing enforces it (docs/PLUGINS.md). */
+    public string[] Permissions { get; init; } = [];
+    public PluginDomain[] Domains { get; init; } = [];
+}
+
+/* A host a plugin says it connects to, and why. */
+internal sealed record PluginDomain(string Host, string Why);
 
 /* Text in the two languages the display has; English stands in for a missing Polish. */
 internal sealed record PluginText(string En, string Pl)
@@ -42,6 +50,8 @@ internal sealed record PluginInfo(string Id, string Name, string Version, string
     public int[][] Lines { get; init; } = [];
     public int[][] Boxes { get; init; } = [];
     public PluginSetting[] Settings { get; init; } = [];
+    public string[] Permissions { get; init; } = [];
+    public PluginDomain[] Domains { get; init; } = [];
     public string DisplayName(string language) => Names.In(language) is { Length: > 0 } name ? name : Name;
 }
 
@@ -88,7 +98,10 @@ internal static class PluginContract
             string Text(string key) => root.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
             if (!Protocol.IsPluginId(Text("id")) || Text("name").Length == 0 || Text("version").Length == 0) return null;
             problem = "";
-            return new(Text("id"), Text("name"), Text("version"), Text("author"), Text("api"), signature == SignatureSize, data);
+            return new(Text("id"), Text("name"), Text("version"), Text("author"), Text("api"), signature == SignatureSize, data)
+            {
+                Permissions = Words(root, "permissions"), Domains = Hosts(root, "domains"),
+            };
         }
         catch (JsonException) { return null; }
     }
@@ -98,6 +111,13 @@ internal static class PluginContract
     private static bool Flag(JsonElement e, string key) => e.ValueKind == JsonValueKind.Object && e.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.True;
     private static PluginText Languages(JsonElement e, string key) =>
         e.ValueKind == JsonValueKind.Object && e.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.Object ? new(Text(v, "en"), Text(v, "pl")) : PluginText.Empty;
+    private static string[] Words(JsonElement e, string key) =>
+        e.ValueKind == JsonValueKind.Object && e.TryGetProperty(key, out var list) && list.ValueKind == JsonValueKind.Array
+            ? list.EnumerateArray().Where(w => w.ValueKind == JsonValueKind.String).Select(w => w.GetString() ?? "").Where(SettingKey).Distinct().Take(8).ToArray() : [];
+    private static PluginDomain[] Hosts(JsonElement e, string key) =>
+        e.ValueKind == JsonValueKind.Object && e.TryGetProperty(key, out var list) && list.ValueKind == JsonValueKind.Array
+            ? list.EnumerateArray().Select(d => new PluginDomain(Text(d, "host"), Text(d, "why")))
+                  .Where(d => d.Host.Length is > 0 and <= 63 && d.Host.All(c => c is (>= 'a' and <= 'z') or (>= '0' and <= '9') or '.' or '-' or '*')).Take(8).ToArray() : [];
     private static int[][] Shapes(JsonElement icon, string key, int width)
     {
         if (icon.ValueKind != JsonValueKind.Object || !icon.TryGetProperty(key, out var list) || list.ValueKind != JsonValueKind.Array) return [];
@@ -161,6 +181,7 @@ internal static class PluginContract
                     Names = Languages(p, "names"), Description = Languages(p, "description"), Author = Text(p, "author"), Trusted = Flag(p, "trusted"),
                     Size = Number(p, "size"), Package = Number(p, "package") is > 0 and var package ? package : Number(p, "size"),
                     Lines = Shapes(icon, "lines", 4), Boxes = Shapes(icon, "boxes", 5), Settings = Settings(p),
+                    Permissions = Words(p, "permissions"), Domains = Hosts(p, "domains"),
                 });
             }
         int slots = (int)Math.Clamp(Number(root, "slots"), 0, 64);

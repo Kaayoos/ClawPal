@@ -93,6 +93,26 @@ internal sealed class PluginClient(Configuration config)
     internal static PluginPackage Read(byte[] data) =>
         PluginContract.Read(data, out var problem) ?? throw new InvalidDataException(L.Text(problem));
 
+    /* What the author declares, as the user reads it: "The author says it uses the internet and
+       keeps data on the display. Connects to api.example.com (why)." */
+    internal static string Declarations(string[] permissions, PluginDomain[] domains)
+    {
+        string Permission(string word) => word switch
+        {
+            "network" => L.Text("plugin_permission_network"),
+            "storage" => L.Text("plugin_permission_storage"),
+            "settings" => L.Text("plugin_permission_settings"),
+            "autoload" => L.Text("plugin_permission_autoload"),
+            _ => L.Text("plugin_permission_other", word),
+        };
+        var parts = new List<string>();
+        parts.Add(permissions.Length == 0 ? L.Text("plugin_declares_nothing") : L.Text("plugin_declares", string.Join(", ", permissions.Select(Permission))));
+        if (domains.Length > 0)
+            parts.Add(L.Text("plugin_connects_to", string.Join(", ", domains.Select(d => d.Why.Length > 0 ? L.Text("plugin_domain_why", d.Host, d.Why) : d.Host))));
+        parts.Add(L.Text("plugin_declarations_note"));
+        return string.Join(" ", parts);
+    }
+
     internal static string StateText(PluginInfo plugin) => plugin.State switch
     {
         "running" => L.Text("plugin_state_running"),

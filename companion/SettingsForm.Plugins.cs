@@ -77,8 +77,9 @@ internal sealed partial class SettingsForm
                 if (!fit.Fits) { status.Text = L.Text("plugin_no_space", package.Name, fit.NeedKb, fit.FreeKb); SetMoment("error"); return; }
                 /* A catalog signature still has to check out on the display; until then this is the
                  * honest description of what installing does. */
-                var question = package.Signed ? L.Text("plugin_signed_confirm", package.Name, package.Version, package.Author)
-                                              : L.Text("plugin_unverified_warning", package.Name, package.Version, package.Author);
+                var declared = PluginClient.Declarations(package.Permissions, package.Domains);
+                var question = package.Signed ? L.Text("plugin_signed_confirm", package.Name, package.Version, package.Author, declared)
+                                              : L.Text("plugin_unverified_warning", package.Name, package.Version, package.Author, declared);
                 if (MessageBox.Show(this, question, L.Text("plugins_nav"), MessageBoxButtons.YesNo, package.Signed ? MessageBoxIcon.Question : MessageBoxIcon.Warning,
                         MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
                 SetMoment("working");
@@ -106,7 +107,8 @@ internal sealed partial class SettingsForm
                                        L.Text("plugin_size", PluginContract.Kb(plugin.Package)) };
         if (plugin.Author.Length > 0) facts.Insert(1, L.Text("plugin_by", plugin.Author));
         body.Add(Note(string.Join(" · ", facts)));
-        body.Add(Note(PluginClient.StateText(plugin)), 14);
+        body.Add(Note(PluginClient.StateText(plugin)));
+        body.Add(ClawTheme.Label(PluginClient.Declarations(plugin.Permissions, plugin.Domains), 560, ClawTheme.Small, false, 20), 14);
         foreach (var setting in plugin.Settings) body.Add(SettingControl(plugin, setting));
         var remove = new ClawButton() { Text = L.Text("plugin_remove_button") };
         body.Add(Row(0, (remove, 160)));
@@ -203,7 +205,8 @@ internal sealed partial class SettingsForm
         new PluginInfo("hello", "Hello", "1.0.0", "untrusted", false, "ok", "")
         {
             Names = new("Hello", ""), Description = new("An example plugin: pixels, a counter and a line from the web", "Przykładowa wtyczka: piksele, licznik i zdanie z sieci"),
-            Author = "ClawPal examples", Size = 7000, Package = 8192,
+            Author = "ClawPal examples", Size = 7000, Package = 8192, Permissions = ["network", "storage", "settings"],
+            Domains = [new("api.github.com", "One line of GitHub's zen when you ask for it")],
             Boxes = [[16, 26, 68, 48, 10]], Lines = [[30, 40, 30, 60], [44, 40, 44, 60], [30, 50, 44, 50], [56, 40, 56, 60], [56, 60, 70, 60], [36, 74, 64, 74]],
             Settings =
             [

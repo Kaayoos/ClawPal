@@ -93,6 +93,13 @@ static class PluginChecks
         Check(PluginContract.SettingsBody(hello, new Dictionary<string, string> { ["wave"] = "gentle", ["fetch"] = "1", ["count"] = "4", ["word"] = "Hey" }) ==
               "{\"id\":\"hello\",\"values\":{\"wave\":\"gentle\",\"fetch\":true,\"count\":4,\"word\":\"Hey\"}}", "plugins: each value goes to the display typed by its kind");
         Check(PluginContract.ErrorKey("{\"error\":\"bad_settings\"}") == "plugin_error_settings", "plugins: a refused setting has the user's words");
+
+        /* What the author declares travels in the package and in the display's list. */
+        var declared = PluginContract.Read(Package(Hello.Replace("}", ",\"permissions\":[\"network\",\"Bad\",\"storage\"],\"domains\":[{\"host\":\"api.example.com\",\"why\":\"Data\"},{\"host\":\"bad/host\"}]}")), out _);
+        Check(declared is not null && declared.Permissions.SequenceEqual(["network", "storage"]) && declared.Domains.Length == 1 &&
+              declared.Domains[0] == new PluginDomain("api.example.com", "Data"), "plugins: a package's permissions and domains, skipping malformed ones");
+        var listed = PluginContract.Parse("{\"slots\":6,\"plugins\":[{\"id\":\"iss\",\"name\":\"ISS\",\"version\":\"1\",\"permissions\":[\"autoload\"],\"domains\":[{\"host\":\"api.wheretheiss.at\",\"why\":\"\"}]}]}");
+        Check(listed.Plugins[0].Permissions.SequenceEqual(["autoload"]) && listed.Plugins[0].Domains[0].Host == "api.wheretheiss.at", "plugins: the display reports them too");
         return passed;
     }
 }

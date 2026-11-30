@@ -101,6 +101,8 @@ internal static class UiChecks
                           "Install from file is on the Plugins page, beside the place for the gallery");
                     Check(labels.Any(l => l.Contains(L.Text("plugin_version", "1.0.0")) && l.Contains(L.Text("plugin_unverified")) && l.Contains(L.Text("plugin_size", 8))) &&
                           Descendants(form).OfType<ClawButton>().Any(b => b.Text == L.Text("plugin_remove_button")), "Each plugin shows its version, whether it is verified, its size and Remove");
+                    Check(labels.Contains(PluginClient.Declarations(["network", "storage", "settings"], [new("api.github.com", "One line of GitHub's zen when you ask for it")])) &&
+                          labels.Any(l => l.Contains("api.github.com")), "Each plugin shows what its author declares it uses and connects to");
                     var wave = Descendants(form).OfType<ChoiceBox>().Single(c => c.Text == "Gentle wave");
                     Check(Descendants(form).OfType<ClawSwitch>().Any(s => s.Text == "Fetch a line when the app opens" && s.Checked) && Descendants(form).OfType<ClawSwitch>().Any(s => s.AccessibleName == "Hello"),
                           "Each plugin has its switch and its own settings from its manifest");
