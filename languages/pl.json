@@ -547,7 +547,7 @@
     "open_licenses": "Licencje i podziękowania",
     "whats_new_title": "Co nowego",
     "whats_new_subtitle": "Co dodał ClawPal {0}",
-    "whats_new_items": "Przypnij dowolny fragment ekranu komputera do wyświetlacza: naciśnij Win+Alt+P i przeciągnij\nDodano aplikację Drukarka: postęp wydruku 3D, pozostały czas i temperatury\nDodano tekst w rytm muzyki w aplikacji Multimedia\nWybierz, które aplikacje otwierają się same, także Drukarka\nCrab v2 i Crastudio mogą teraz ukryć pomarańczową ramkę\nNowe obrazki pixel-art w Monitorze PC i w alertach pełnoekranowych\nPłytka Waveshare 7 cali z 16 MB flash jest teraz przetestowana",
+    "whats_new_items": "Przypnij dowolny fragment ekranu do wyświetlacza: naciśnij Win+Alt+P i przeciągnij\nUsuń wszystkie przypięcia naraz, na wyświetlaczu lub z zasobnika\nWtyczki: dodawaj aplikacje innych osób w Ustawienia > Wtyczki\nWypróbuj ISS Tracker, pierwszą wtyczkę w katalogu\nPoradnik i SDK wtyczek do tworzenia własnych aplikacji",
     "join_discord": "Dołącz do Discorda",
     "about_device_hint": "Na ekranie urządzenia przytrzymaj numer wersji na stronie głównej, aby otworzyć informacje o ClawPal.",
     "install_license_notice": "ClawPal to program GPLv3 autorstwa MinimalPulse. Instalując, akceptujesz osobne warunki dołączonych składników, w tym Windows SDK. Licencje są dostępne poniżej.",

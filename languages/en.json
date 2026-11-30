@@ -547,7 +547,7 @@
     "open_licenses": "Licenses & credits",
     "whats_new_title": "What's new",
     "whats_new_subtitle": "What ClawPal {0} added",
-    "whats_new_items": "Pin any part of your PC's screen to the display: press Win+Alt+P and drag\nAdded a Printer app: check your 3D print's progress, time left and temperatures\nAdded synced lyrics to Media, timed to your music\nChoose which apps open by themselves, the Printer app included\nCrab v2 and Crastudio can now hide their orange frame\nNew pixel-art pictures in PC Monitor and the full-screen alerts\nThe Waveshare 7-inch board with 16 MB flash is now tested",
+    "whats_new_items": "Pin any part of your screen to the display: press Win+Alt+P and drag\nRemove all pins at once, on the display or from the tray\nPlugins: add apps other people made, under Settings > Plugins\nTry ISS Tracker, the first plugin in the catalog\nA guide and a plugin SDK for building your own apps",
     "join_discord": "Join our Discord",
     "about_device_hint": "On your display, hold the version text on Home to open its About page.",
     "install_license_notice": "ClawPal is GPLv3 software by MinimalPulse. By installing, you accept the separate terms for bundled third-party components, including the Windows SDK. Read the included licenses below.",
