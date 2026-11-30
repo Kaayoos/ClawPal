@@ -389,7 +389,9 @@ without plugins answers `404`.
   "icon":{"lines":[[30,40,30,60]],"boxes":[[16,26,68,48,10]]},
   "settings":[{"key":"wave","type":"choice","label":{"en":"How the letters move","pl":"Ruch liter"},
    "choices":[{"value":"still","label":{"en":"Still","pl":"Bez ruchu"}},…],"default":"gentle","value":"gentle"},
-   {"key":"fetch_on_open","type":"switch","label":{…},"default":true,"value":true}]}]}
+   {"key":"fetch_on_open","type":"switch","label":{…},"default":true,"value":true}],
+  "permissions":["network","storage","settings"],
+  "domains":[{"host":"api.github.com","why":"One line of GitHub's zen when you ask for it"}]}]}
 ```
 
 `state` is `ready`, `running`, `untrusted` (waiting for a Trust tap), `off` (turned off after a
@@ -398,8 +400,9 @@ slots filled, the bytes their packages take and the storage's size; `size` is a 
 `package` its whole package. A setting's `value` and `default` are typed by its `type`: `true`
 or `false` for a switch, a number for a number, text otherwise; `number` settings add `min` and
 `max`, `text` settings `max_length`. Firmware before settings sends none of `used`, `bytes`,
-`capacity`, `names`, `description`, `author`, `package`, `icon` or `settings`. Unknown fields
-may be added.
+`capacity`, `names`, `description`, `author`, `package`, `icon`, `settings`, `permissions` or
+`domains`. `permissions` and `domains` are what the author declares in the manifest; the
+display doesn't enforce them. Unknown fields may be added.
 
 `POST /plugin-settings` sends new values for one or more of a plugin's settings, each typed as
 above. The display checks every value against the manifest (a known key, the right type, a

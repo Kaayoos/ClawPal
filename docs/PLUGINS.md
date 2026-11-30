@@ -5,7 +5,7 @@ program: an ELF that the display loads from its own flash into PSRAM and runs at
 LVGL and the same kit the built-in apps use. It keeps working when the PC is off. Think of a
 Flipper Zero external app rather than a web widget.
 
-Plugin API 1.0 works end to end: build, install from the PC, trust on the display, run,
+Plugin API 1.1 works end to end: build, install from the PC, trust on the display, run,
 change a plugin's settings from the PC, update, remove, and recover from a plugin that crashes.
 The SDK ships as a zip with each release; [FIRST-PLUGIN.md](FIRST-PLUGIN.md) starts from there.
 The gallery and the catalog come later.
@@ -92,8 +92,11 @@ gone the display says **"Hello stopped working and was turned off"** with **Turn
 **Remove**. A plugin that stalls the UI for 15 seconds (an infinite loop, say) counts too: the
 display restarts and turns it off.
 
-Plugins load only when opened, never at start, so a bad plugin can't leave the board restarting
-over and over: it's off after the first crash. A crash anywhere in the firmware while a plugin is
+Plugins load when opened, never during start-up, so a bad plugin can't leave the board
+restarting over and over: it's off after the first crash. The one exception is a trusted plugin
+whose manifest says `"autoload": true`: it loads hidden a few seconds after the start screen is
+gone, so it can ask to open by itself without the user opening it first. It loads under the same
+watch, so a crash then turns it off too. A crash anywhere in the firmware while a plugin is
 loaded is blamed on the plugin; that's deliberate, since the plugin can corrupt anything.
 Installing a new package into a slot switches it back on.
 
@@ -147,15 +150,24 @@ and a `plugin.json` beside it:
   calls `theme` when a value changes. [API.md](../plugins/sdk/API.md#settings) has the types.
 - **HTTP**: `cp_http_get(url, max_bytes, done, user)` fetches over the display's Wi-Fi (HTTPS
   checked against its certificate bundle), up to 16 KB, one request at a time, and calls `done`
-  on the UI thread.
+  on the UI thread. `cp_json_number/text/bool/count` read values from the reply by a dotted
+  path (API 1.1); cJSON is there too, on the display only.
+- **The display's place and clock** (API 1.1): `cp_location` gives the place its Weather uses
+  (name, latitude, longitude), or false when there is none; `cp_clock_24h` the 12/24-hour choice.
+- **What it uses and where it connects**: `"permissions"` (`network`, `storage`, `settings`,
+  `autoload`) and `"domains"` (`{"host", "why"}`) in `plugin.json` go into the package. The PC
+  app shows them before installing and in the plugin's details on Settings > Plugins. They are
+  the author's word, for people to judge; the display doesn't enforce them.
 - **Timers and animations**: use LVGL's. The display tracks the timers and animations a plugin
   starts and stops them when it unloads the plugin; it also deletes the page. Anything else you
   make outside the page (objects on `lv_layer_top()`, memory from `malloc`) is yours to clean up
   in `destroy`.
 
-Everything a plugin may call is listed in `plugins/sdk/clawpal_exports.h`: the `cp_*` calls,
-about 150 LVGL functions, a little cJSON, the C library basics and the compiler's arithmetic
-helpers. The display links each call by name when it loads the plugin. Nothing else resolves: no
+Everything a plugin may call is listed in `plugins/sdk/clawpal_exports.h` and
+[API.md](../plugins/sdk/API.md): the `cp_*` calls, about 150 LVGL functions, a little cJSON, the
+common C library and `math.h` functions (including the ones the compiler calls by itself, such
+as `strcpy` for `snprintf(buffer, n, "%s", "text")`) and the compiler's arithmetic helpers.
+`plugin.py build` names any call that isn't there and stops. The display links each call by name when it loads the plugin. Nothing else resolves: no
 FreeRTOS, no ESP-IDF drivers, no NVS. That's not a sandbox (native code can reach anything by
 address), but it keeps the API small, stable and versioned.
 
@@ -197,10 +209,21 @@ python tests/simulator/build.py 0
 .sim-output/0/clawpal_sim.exe frames crab - app p_hello
 ```
 
+A plugin kept anywhere else builds in too, with its `simulator/scene.c` as the scene `p_<id>`:
+`python tests/simulator/build.py 0 --plugin C:\path\to\my_plugin --out .sim-output/mine`. The
+catalog's CI uses this. A scene can answer each URL differently, including failures
+(`sim_plugin_http_route(url_prefix, status, body)`, where a negative status is a `CP_HTTP_*`
+error), take the Wi-Fi away (`sim_plugin_wifi(false)`), and move the display's place or clock
+(`sim_set_location`, `sim_set_clock_24h`); see `tests/simulator/sim_plugins.h` and
+`sim_scene.h`.
+
 ## API versions
 
-The API version is `CLAWPAL_API_MAJOR.CLAWPAL_API_MINOR` in `clawpal_plugin.h`, written into
-each package's manifest by `plugin.py`.
+The API version is `CLAWPAL_API_MAJOR.CLAWPAL_API_MINOR` in `clawpal_plugin.h`. `plugin.py`
+writes into each package the oldest version that has everything the plugin calls, and builds
+the plugin for that version, so a plugin that needs nothing new runs on older displays too.
+`"api"` in `plugin.json` may ask for a newer one. [API.md](../plugins/sdk/API.md) lists what each
+version added.
 
 - **Minor**: grows when exports are added (new lines at the end of `clawpal_exports.h`, each
   tagged with the minor that added it). A display refuses a plugin built for a newer minor than
@@ -255,7 +278,8 @@ its switch and its stored values.
 manifest length       4 bytes, little-endian, 2 to 4096
 signature length      4 bytes, 0 or 64
 ELF length            4 bytes, 52 to 253,888
-manifest              JSON: format, id, name, version, author, api, size, sha256, autoload, icon, strings, settings
+manifest              JSON: format, id, name, version, author, api, size, sha256, autoload, icon, strings, settings,
+                      permissions, domains
 signature             the catalog's, or nothing
 ELF
 ```
@@ -266,7 +290,9 @@ Manifest rules (`firmware/main/plugins/buddy_plugin_manifest.c`, tested and fuzz
 is `major.minor`; `size` and `sha256` are the ELF's; the icon is up to 24 lines and 8 boxes on
 the 100 × 100 grid that built-in icons use; `strings` has `en` and optionally `pl`, up to 24
 strings each, of up to 160 bytes; `settings` up to six (keys of 1 to 15 of `a-z 0-9 _`, labels
-in `en` and optionally `pl`, the rules per type in [API.md](../plugins/sdk/API.md#settings)).
+in `en` and optionally `pl`, the rules per type in [API.md](../plugins/sdk/API.md#settings));
+`permissions` up to eight words of `a-z 0-9 _`; `domains` up to eight host names (`a-z 0-9 . -`,
+optionally starting `*.`) with a `why` of up to 160 bytes.
 Every text must be something the display can draw. Unknown fields, languages and setting types
 are ignored, so older firmware installs a plugin with settings and simply has none to show. [PROTOCOL.md](PROTOCOL.md#plugins) has the upload.
 
@@ -291,6 +317,16 @@ addresses, so a string starting right after unaligned code would be handed out a
 instruction-bus address and fault when read; `CLAWPAL_PLUGIN` keeps `.rodata` aligned and
 `plugin.py` refuses a layout that would trip it. The upstream report is ready to file:
 [upstream/elf-loader-text-rounding.md](upstream/elf-loader-text-rounding.md).
+
+## Open question: the SDK's licence
+
+ClawPal is GPLv3, and so today are the SDK's headers (`clawpal_plugin.h`, the export list, the
+template) that every plugin compiles against and the firmware it links to when it loads. Whether
+a plugin under another licence (MIT, like ISS Tracker in the catalog, or a closed one) may be
+built against them is not settled. Many GPL projects answer it with an explicit exception: a
+"plugin exception" that lets plugins using only the published API take any licence. Whether to
+add one, and its exact wording, is the owner's decision. Nothing in this repository changes
+licence until then.
 
 ## Space per board
 
