@@ -42,6 +42,8 @@ public sealed class Configuration
     public string UpdateNotificationKey { get; set; } = "";
     // The PC app version whose What's new list has been shown (WhatsNew.cs); empty before any was.
     public string SeenChangesVersion { get; set; } = "";
+    /* The highest plugin catalog serial seen, so an older signed index is refused (docs/PLUGINS.md). */
+    public long PluginCatalogSerial { get; set; }
     public bool AutoCheckUpdates { get; set; } = true;
     public DateTimeOffset? LastUpdateCheckUtc { get; set; }
     public string CompanionLanguage { get; set; } = "en";

@@ -97,8 +97,11 @@ internal static class UiChecks
                     Page("Plugins");
                     var labels = Descendants(form).OfType<Label>().Select(l => l.Text).ToArray();
                     Check(labels.Contains(L.Text("plugins_storage_used", 1, 6, 8)) && labels.Contains(L.Text("plugins_developer_off")), "Plugins says how many slots are used, how much room they take, and developer mode");
-                    Check(Descendants(form).OfType<ClawButton>().Any(b => b.Text == L.Text("plugin_install_button")) && labels.Contains(L.Text("plugins_gallery_note")),
-                          "Install from file is on the Plugins page, beside the place for the gallery");
+                    Check(Descendants(form).OfType<ClawButton>().Any(b => b.Text == L.Text("plugin_install_button")) && labels.Contains(L.Text("catalog_note")),
+                          "Install from file is on the Plugins page, beside the catalog");
+                    Check(labels.Contains("ISS Tracker") && Descendants(form).OfType<ClawButton>().Any(b => b.Text == L.Text("catalog_needs_display_update") && !b.Enabled) &&
+                          Descendants(form).OfType<ClawButton>().Any(b => b.Text == L.Text("plugins_gallery_browse")),
+                          "The catalog lists its plugins, and one for a newer plugin API than the display's can't be added");
                     Check(labels.Any(l => l.Contains(L.Text("plugin_version", "1.0.0")) && l.Contains(L.Text("plugin_unverified")) && l.Contains(L.Text("plugin_size", 8))) &&
                           Descendants(form).OfType<ClawButton>().Any(b => b.Text == L.Text("plugin_remove_button")), "Each plugin shows its version, whether it is verified, its size and Remove");
                     Check(labels.Contains(PluginClient.Declarations(["network", "storage", "settings"], [new("api.github.com", "One line of GitHub's zen when you ask for it")])) &&

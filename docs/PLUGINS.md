@@ -8,7 +8,7 @@ Flipper Zero external app rather than a web widget.
 Plugin API 1.1 works end to end: build, install from the PC, trust on the display, run,
 change a plugin's settings from the PC, update, remove, and recover from a plugin that crashes.
 The SDK ships as a zip with each release; [FIRST-PLUGIN.md](FIRST-PLUGIN.md) starts from there.
-The gallery and the catalog come later.
+The PC app's Plugins page lists the reviewed catalog (below) and installs from it.
 
 ## What's in the box
 
@@ -77,7 +77,7 @@ that are fast, can use all of LVGL and run without the PC. Trust decides whether
   `plugin.py run` can reload in a few seconds. It never trusts a plugin that wasn't trusted before.
 - **Verified plugins** carry the catalog's signature, which the display checks before it calls
   them verified (below). They install with an ordinary confirmation on the PC and need no tap on
-  the display. Until the owner creates the catalog key, no plugin is verified.
+  the display. Firmware 0.16.0 and later know the catalog key.
 
 What trust can't do: it can't make a malicious plugin safe once you've tapped Trust, and a
 plugin you trust today can't be stopped from misbehaving later. Install only what you'd install
@@ -238,6 +238,23 @@ The display checks the manifest's version when the first chunk arrives, before a
 written, and again at start. If a plugin still imports something the display lacks, it refuses
 to load it and names the function on the display and in `GET /plugins`.
 
+## The catalog in the PC app
+
+The Plugins page reads the catalog only when it opens (or on **Refresh**), from one fixed place:
+`index.json` and `index.json.sig` on the `catalog` release of
+[Kaayoos/clawpal-plugins](https://github.com/Kaayoos/clawpal-plugins). Nothing about the user or
+the display is sent. `companion/PluginCatalogContract.cs` accepts the index only if its signature
+checks out against the catalog key built into the PC app (the same key as `catalog_keys` below),
+and only if its `serial` isn't lower than the highest one this PC has seen, so an old signed index
+can't be replayed to hide a revocation. Entries pointing anywhere but that release are left out.
+
+**Add** downloads the package, refuses it unless its size and SHA-256 match the signed index and
+its id and version match the entry, and then installs it like a file: room first, then the
+confirmation, then the upload, after which the display checks the package's own signature. A
+plugin written for a newer API minor than the display's says *Needs a display update*; an older
+installed version offers **Update**; a version the catalog has pulled is flagged on the installed
+plugin. The tests are in `companion/tests/CatalogChecks.cs`.
+
 ## Verified plugins: the catalog signature
 
 A verified plugin's package carries a 64-byte signature: ECDSA P-256 (raw r ‖ s) over the
@@ -257,7 +274,7 @@ How the owner sets it up, offline:
 3. Review a plugin, then sign its package: `python plugins/sdk/plugin.py sign hello.clawpal-plugin
    --key clawpal-plugin-catalog.pem`.
 
-Today `catalog_keys` is empty, so every plugin is unverified. The signature code is tested on the
+Since 0.16.0, `catalog_keys` holds the catalog key created on 2026-11-30. The signature code is tested on the
 build host against ESP-IDF's mbedTLS with a throwaway key
 (`tests/firmware_host/signature/`). A package signed by a key the display doesn't know installs
 as unverified; it isn't refused, so a newer catalog key doesn't break older displays.
@@ -315,8 +332,7 @@ flash (no copy of the file in RAM), with ClawPal's export list as its only symbo
 Relocating Hello takes 6 ms. elf_loader 2.1.0 rounds `.text` up to 4 bytes when it maps
 addresses, so a string starting right after unaligned code would be handed out at its
 instruction-bus address and fault when read; `CLAWPAL_PLUGIN` keeps `.rodata` aligned and
-`plugin.py` refuses a layout that would trip it. The upstream report is ready to file:
-[upstream/elf-loader-text-rounding.md](upstream/elf-loader-text-rounding.md).
+`plugin.py` refuses a layout that would trip it.
 
 ## Licence of plugins
 

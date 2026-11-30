@@ -11,6 +11,8 @@ internal sealed partial class SettingsForm
     /* The reviewed plugin catalog (Kaayoos/clawpal-plugins): what it holds and how to install. */
     private const string PluginCatalogUrl = "https://github.com/Kaayoos/clawpal-plugins";
     private PluginList? plugins;
+    /* The catalog as last read on this page; also says which installed versions it pulled. */
+    private PluginCatalogIndex? catalogIndex;
     /* Each plugin's unsaved setting values by plugin id, sent to the display on Save. */
     private readonly Dictionary<string, Dictionary<string, string>> pluginValues = new();
 
@@ -26,14 +28,46 @@ internal sealed partial class SettingsForm
         var install = new ClawButton() { Text = L.Text("plugin_install_button"), Primary = true };
         var actions = p.Add(new ClawSection(L.Text("plugins_add_title"), L.Text("plugins_note")));
         actions.Add(Row(0, (install, 280)));
-        /* Until the gallery is built into this page, it links to the reviewed catalog, where each
-           plugin's .clawpal-plugin file is downloaded and then installed with the button above. */
+        /* The reviewed catalog, read from its signed index when this page opens. */
         var gallery = p.Add(new ClawCard(L.Text("plugins_gallery_title")));
-        gallery.Add(Note(L.Text("plugins_gallery_note")), 12);
+        var galleryNote = gallery.Add(Note(L.Text("catalog_loading")), 14);
+        var galleryList = gallery.Add(new ClawStack() { Gap = 26 }, 16);
+        var refresh = new ClawButton() { Text = L.Text("catalog_refresh") };
         var browse = new ClawButton() { Text = L.Text("plugins_gallery_browse") };
         browse.Click += (_, _) => { if (!preview) Process.Start(new ProcessStartInfo(PluginCatalogUrl) { UseShellExecute = true }); };
-        gallery.Add(Row(0, (browse, 280)));
+        gallery.Add(Row(0, (refresh, 180), (browse, 300)));
         var client = new PluginClient(config);
+        var catalog = new PluginCatalog(config);
+
+        void ShowCatalog()
+        {
+            if (galleryList.IsDisposed) return;
+            galleryList.SuspendLayout(); foreach (Control child in galleryList.Controls.Cast<Control>().ToArray()) child.Dispose();
+            if (catalogIndex is not null)
+            {
+                galleryNote.Text = L.Text(catalogIndex.Plugins.Count == 0 ? "catalog_empty" : "catalog_note");
+                foreach (var entry in catalogIndex.Plugins) galleryList.Add(CatalogItem(entry, InstallPackage));
+            }
+            galleryList.ResumeLayout();
+        }
+
+        async Task LoadCatalog(bool again)
+        {
+            if (preview) { catalogIndex = PreviewCatalog(); ShowCatalog(); return; }
+            refresh.Enabled = false; galleryNote.Text = L.Text("catalog_loading");
+            try
+            {
+                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+                catalogIndex = await catalog.LoadAsync(again, timeout.Token);
+                Show(plugins, null);
+            }
+            catch (Exception e) when (e is IOException or OperationCanceledException)
+            {
+                if (!galleryNote.IsDisposed) galleryNote.Text = e is IOException ? e.Message : L.Text("catalog_unavailable");
+            }
+            finally { if (!refresh.IsDisposed) refresh.Enabled = true; }
+        }
+        refresh.Click += async (_, _) => await LoadCatalog(true);
 
         void Show(PluginList? display, string? problem)
         {
@@ -42,7 +76,7 @@ internal sealed partial class SettingsForm
             if (display is null)
             {
                 bar.Set(0, 0); used.Text = problem ?? L.Text("plugin_display_offline"); developer.Text = "";
-                list.ResumeLayout(); return;
+                list.ResumeLayout(); ShowCatalog(); return;
             }
             var s = display.Storage;
             bar.Set(s.Used, s.Slots);
@@ -51,11 +85,12 @@ internal sealed partial class SettingsForm
             if (display.Plugins.Count == 0) list.Add(Note(L.Text("plugins_none")));
             foreach (var plugin in display.Plugins) list.Add(PluginItem(plugin, client, () => _ = Load()));
             list.ResumeLayout();
+            ShowCatalog();
         }
 
         async Task Load()
         {
-            if (preview) { Show(PreviewPlugins(), null); return; }
+            if (preview) { plugins = PreviewPlugins(); Show(plugins, null); return; }
             try
             {
                 using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
@@ -68,14 +103,9 @@ internal sealed partial class SettingsForm
             }
         }
 
-        install.Click += async (_, _) =>
+        /* Installs a package from a file or the catalog: room first, then what it is, then the upload. */
+        async Task InstallPackage(PluginPackage package)
         {
-            using var dialog = new OpenFileDialog { Title = L.Text("plugin_choose_title"), Filter = L.Text("plugin_filter") };
-            if (dialog.ShowDialog(this) != DialogResult.OK) return;
-            PluginPackage package;
-            try { package = PluginClient.Read(File.ReadAllBytes(dialog.FileName)); }
-            catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException) { status.Text = e.Message; SetMoment("error"); return; }
-            install.Enabled = false;
             try
             {
                 /* Room first, from the display's own count, before anything is sent. */
@@ -96,11 +126,23 @@ internal sealed partial class SettingsForm
                 SetMoment("happy");
             }
             catch (Exception e) when (e is IOException or HttpRequestException or NotSupportedException or OperationCanceledException or JsonException) { status.Text = e.Message; SetMoment("error"); }
-            finally { if (!install.IsDisposed) install.Enabled = true; }
             await Load();
+        }
+
+        install.Click += async (_, _) =>
+        {
+            using var dialog = new OpenFileDialog { Title = L.Text("plugin_choose_title"), Filter = L.Text("plugin_filter") };
+            if (dialog.ShowDialog(this) != DialogResult.OK) return;
+            PluginPackage package;
+            try { package = PluginClient.Read(File.ReadAllBytes(dialog.FileName)); }
+            catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException) { status.Text = e.Message; SetMoment("error"); return; }
+            install.Enabled = false;
+            try { await InstallPackage(package); }
+            finally { if (!install.IsDisposed) install.Enabled = true; }
         };
         Show(plugins, null);
         _ = Load();
+        _ = LoadCatalog(false);
     }
 
     /* One installed plugin: its switch, what it is, its own settings and Remove. */
@@ -115,6 +157,7 @@ internal sealed partial class SettingsForm
         if (plugin.Author.Length > 0) facts.Insert(1, L.Text("plugin_by", plugin.Author));
         body.Add(Note(string.Join(" · ", facts)));
         body.Add(Note(PluginClient.StateText(plugin)));
+        if (catalogIndex is not null && PluginCatalogContract.IsRevoked(catalogIndex, plugin.Id, plugin.Version)) body.Add(Note(L.Text("plugin_revoked")));
         body.Add(ClawTheme.Label(PluginClient.Declarations(plugin.Permissions, plugin.Domains), 560, ClawTheme.Small, false, 20), 14);
         foreach (var setting in plugin.Settings) body.Add(SettingControl(plugin, setting));
         var remove = new ClawButton() { Text = L.Text("plugin_remove_button") };
@@ -131,6 +174,67 @@ internal sealed partial class SettingsForm
         item.Add(body);
         return item;
     }
+
+    /* One catalog plugin: what it is, what it says it uses, and Add, Update or Installed. */
+    private ClawStack CatalogItem(CatalogEntry entry, Func<PluginPackage, Task> install)
+    {
+        var item = new ClawStack() { Gap = 6 };
+        item.Add(ClawTheme.Label(entry.Name, 560, ClawTheme.Body, true, 26));
+        var facts = new List<string> { L.Text("plugin_version", entry.Version) };
+        if (entry.Author.Length > 0) facts.Add(L.Text("plugin_by", entry.Author));
+        facts.Add(L.Text("plugin_size", PluginContract.Kb(entry.Size)));
+        facts.Add(L.Text("catalog_verified"));
+        item.Add(Note(string.Join(" · ", facts)));
+        var description = entry.Description.In(L.Language);
+        if (description.Length > 0) item.Add(Note(description));
+        item.Add(ClawTheme.Label(PluginClient.Declarations(entry.Permissions, entry.Domains), 560, ClawTheme.Small, false, 20), 10);
+        var action = plugins is null ? CatalogAction.Add : PluginCatalogContract.ActionFor(entry, plugins);
+        var button = new ClawButton()
+        {
+            Primary = action is CatalogAction.Add or CatalogAction.Update,
+            Text = action switch
+            {
+                CatalogAction.Update => L.Text("catalog_update", entry.Version),
+                CatalogAction.Installed => L.Text("catalog_installed"),
+                CatalogAction.NeedsDisplayUpdate => L.Text("catalog_needs_display_update"),
+                _ => L.Text("catalog_add"),
+            },
+        };
+        /* Nothing can be added while the display isn't answering: room and API come from it. */
+        button.Enabled = plugins is not null && action is CatalogAction.Add or CatalogAction.Update;
+        button.Click += async (_, _) =>
+        {
+            if (preview) return;
+            button.Enabled = false; SetMoment("working"); status.Text = L.Text("catalog_downloading", entry.Name);
+            PluginPackage package;
+            try
+            {
+                using var download = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+                package = await PluginCatalog.DownloadAsync(entry, download.Token);
+            }
+            catch (Exception e) when (e is IOException or OperationCanceledException)
+            {
+                status.Text = e is IOException ? e.Message : L.Text("catalog_unavailable"); SetMoment("error");
+                if (!button.IsDisposed) button.Enabled = true;
+                return;
+            }
+            await install(package);
+        };
+        item.Add(Row(0, (button, 260)));
+        return item;
+    }
+
+    /* What the catalog shows in setup previews and screenshots. */
+    private static PluginCatalogIndex PreviewCatalog() => new(1,
+    [
+        new CatalogEntry("iss_tracker", "ISS Tracker", "1.1.0", "ClawPal plugins", "MIT", "1.1", 45134, new string('0', 64), new string('0', 64),
+            new Uri(PluginCatalogContract.ReleaseBase + "iss_tracker-1.1.0.clawpal-plugin"),
+            new("The space station live on a pixel map, and when it next flies over you", "Stacja kosmiczna na żywo na mapie z pikseli i kiedy znów nad tobą przeleci"))
+        {
+            Permissions = ["network", "storage", "settings", "autoload"],
+            Domains = [new("api.wheretheiss.at", "The ISS's position while the app is on screen")],
+        },
+    ], []);
 
     private sealed record ChoiceItem(string Value, string Label) { public override string ToString() => Label; }
 

@@ -366,6 +366,7 @@ if (args.Length == 2 && args[0] == "--presentmon-sample") {
 passed += await PrinterChecks.RunAsync();
 passed += PinChecks.Run();
 passed += PluginChecks.Run();
+passed += CatalogChecks.Run();
 Console.WriteLine($"{passed} checks passed.");
 
 sealed class RecordingHandler(List<HttpRequestMessage> seen) : HttpMessageHandler
