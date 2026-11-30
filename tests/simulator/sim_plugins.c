@@ -28,8 +28,29 @@ static struct {
     struct { char key[16]; uint8_t value[256]; size_t length; bool used; } store[BUDDY_PLUGIN_SLOTS][8];
     unsigned http_slot;
     uint32_t http_generation;
+    size_t http_max;
+    char http_url[384];
     const char *http_body;
+    struct { char prefix[256]; int status; const char *body; } routes[16];
+    unsigned route_count;
+    bool wifi_off;
 } sim = {.crashed = -1};
+
+void sim_plugin_http_route(const char *url_prefix, int status, const char *body)
+{
+    if (!url_prefix) { sim.route_count = 0; return; }
+    unsigned i = 0;
+    while (i < sim.route_count && strcmp(sim.routes[i].prefix, url_prefix)) ++i;
+    if (i == sim.route_count) {
+        if (sim.route_count == sizeof(sim.routes) / sizeof(sim.routes[0])) return;
+        ++sim.route_count;
+        snprintf(sim.routes[i].prefix, sizeof(sim.routes[i].prefix), "%s", url_prefix);
+    }
+    sim.routes[i].status = status;
+    sim.routes[i].body = body;
+}
+
+void sim_plugin_wifi(bool on) { sim.wifi_off = !on; }
 
 bool sim_plugin_install(unsigned slot, const char *id, bool trusted)
 {
@@ -138,19 +159,38 @@ bool bp_store_erase(unsigned slot, const char *key)
     return false;
 }
 
-/* The reply arrives on the next LVGL timer pass, as a real one would after the request. */
+bool bp_network_up(void)
+{
+    if (sim.wifi_off) return false;
+    buddy_connection_state_t state = buddy_ui_env()->connection;
+    return state == BUDDY_WIFI_READY || state == BUDDY_PC_CONNECTED || state == BUDDY_PC_OFFLINE;
+}
+
+/* The reply arrives on the next LVGL timer pass, as a real one would after the request: the
+ * longest route that starts the URL, else the default body with 200. A negative status is a
+ * CP_HTTP_* failure, as the display reports one; a body longer than max_bytes is too large. */
 static void http_reply(lv_timer_t *timer)
 {
     lv_timer_del(timer);
+    int status = 200;
     const char *body = sim.http_body ? sim.http_body : "Approachable is better than simple.";
-    buddy_plugin_http_done(sim.http_slot, sim.http_generation, 200, body, strlen(body));
+    size_t best = 0;
+    for (unsigned i = 0; i < sim.route_count; ++i) {
+        size_t n = strlen(sim.routes[i].prefix);
+        if (n >= best && !strncmp(sim.http_url, sim.routes[i].prefix, n)) { best = n; status = sim.routes[i].status; body = sim.routes[i].body; }
+    }
+    if (sim.wifi_off) status = CP_HTTP_OFFLINE;
+    if (status < 0 || !body) body = "";
+    if (status >= 0 && strlen(body) > sim.http_max) { status = CP_HTTP_TOO_LARGE; body = ""; }
+    buddy_plugin_http_done(sim.http_slot, sim.http_generation, status, body, strlen(body));
 }
 
 int bp_http_get(unsigned slot, uint32_t generation, const char *url, size_t max_bytes)
 {
-    (void)url; (void)max_bytes;
     sim.http_slot = slot;
     sim.http_generation = generation;
+    sim.http_max = max_bytes;
+    snprintf(sim.http_url, sizeof(sim.http_url), "%s", url);
     lv_timer_create(http_reply, 1, NULL);
     return 0;
 }

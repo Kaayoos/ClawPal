@@ -2,8 +2,20 @@
 
 Compiles the vendored LVGL 8.4, the unmodified firmware UI/asset/language
 sources and sim_main.c into .sim-output/<profile>/clawpal_sim.exe.
+
+    python tests/simulator/build.py <profile> [--plugin <folder>]... [--out <folder>]
+
+The plugins in plugins/examples/ are compiled in, each with its scene in scenes/p_<id>.c.
+--plugin adds a plugin from anywhere (a folder with plugin.json, such as the catalog's
+plugins/iss_tracker): its sources are compiled in, and its simulator/scene.c becomes the scene
+p_<id>, which may include the plugin's own headers by name. Without a scene, one is written that
+opens the plugin, taps Trust, waits five seconds and saves the frame p_<id>. --out puts the
+build somewhere other than .sim-output/<profile>. Then run
+`clawpal_sim.exe <frames> <look> - app p_<id>`.
 """
+import argparse
 import concurrent.futures as futures
+import hashlib
 import os
 import pathlib
 import subprocess
@@ -11,8 +23,14 @@ import sys
 
 HERE = pathlib.Path(__file__).resolve().parent
 REPO = HERE.parent.parent
-PROFILE = int(sys.argv[1]) if len(sys.argv)>1 else 0
-OUT = REPO / ".sim-output" / str(PROFILE)
+_args = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+_args.add_argument("profile", type=int, nargs="?", default=0)
+_args.add_argument("--plugin", action="append", default=[], type=pathlib.Path, help="a plugin folder outside this repository")
+_args.add_argument("--out", type=pathlib.Path)
+ARGS = _args.parse_args()
+PROFILE = ARGS.profile
+EXTERNAL = [p.resolve() for p in ARGS.plugin]
+OUT = ARGS.out.resolve() if ARGS.out else REPO / ".sim-output" / str(PROFILE)
 OBJ = OUT / "obj"
 LVGL = REPO / "vendor" / "components" / "lvgl__lvgl"
 FW = REPO / "firmware" / "main"
@@ -39,21 +57,65 @@ def sources():
     files.append(HERE / "sim_main.c")
     # Plugins: the host the display runs, a stand-in for its flash and loader, and the example
     # plugins compiled in (plugin_sources).
-    files += [FW / "plugins" / "buddy_plugin_pkg.c", FW / "plugins" / "buddy_plugin_host.c", HERE / "sim_plugins.c"]
+    files += [FW / "plugins" / "buddy_plugin_pkg.c", FW / "plugins" / "buddy_plugin_host.c", FW / "plugins" / "buddy_plugin_json.c",
+              HERE / "sim_plugins.c"]
     files += [src for src, _ in plugin_sources()]
     files.append(plugin_table())
-    # One scene file per app in scenes/ (sim_scene.h), found by name: scenes/<key>.c.
-    scenes = sorted((HERE / "scenes").glob("*.c"))
-    files += scenes
+    # One scene file per app in scenes/ (sim_scene.h), found by name: scenes/<key>.c; then each
+    # outside plugin's.
+    scenes = [(path, path.stem) for path in sorted((HERE / "scenes").glob("*.c"))] + external_scenes()
+    files += [path for path, _ in scenes]
     files.append(scene_table(scenes))
     return files
 
 
-def example_plugins():
-    """plugins/examples/<dir>/plugin.json, each built into the simulator."""
+GENERIC_SCENE = """/* Written by tests/simulator/build.py for a plugin without simulator/scene.c. */
+#include "sim_scene.h"
+#include "sim_plugins.h"
+
+int sim_scene_p_{id}(void)
+{{
+    if (!sim_plugin_install(0, "{id}", false)) return 1;
+    if (!sim_open("p_{id}")) return 2;
+    sim_tap_overlay("Trust");
+    sim_live(5000);
+    sim_save("p_{id}");
+    return 0;
+}}
+"""
+
+
+def external_scenes():
+    """Each outside plugin's simulator/scene.c, or a plain one, as the scene p_<id>."""
     import json
-    for spec_path in sorted((REPO / "plugins" / "examples").glob("*/plugin.json")):
-        yield spec_path.parent, json.loads(spec_path.read_text(encoding="utf-8"))
+    scenes = []
+    for folder in EXTERNAL:
+        spec = json.loads((folder / "plugin.json").read_text(encoding="utf-8-sig"))
+        scene = folder / "simulator" / "scene.c"
+        if not scene.exists():
+            scene = OUT / f"scene_p_{spec['id']}.c"
+            OUT.mkdir(parents=True, exist_ok=True)
+            text = GENERIC_SCENE.format(id=spec["id"])
+            if not scene.exists() or scene.read_text(encoding="utf-8") != text: scene.write_text(text, encoding="utf-8")
+        scenes.append((scene, f"p_{spec['id']}"))
+    return scenes
+
+
+def plugin_includes(src):
+    """An outside plugin's own folders, for its sources and its scene: every folder of the plugin
+    that holds a header."""
+    for folder in EXTERNAL:
+        if folder in src.parents or (OUT in src.parents and src.name.startswith("scene_p_")):
+            return sorted({h.parent for h in folder.rglob("*.h")} | {folder})
+    return []
+
+
+def example_plugins():
+    """plugins/examples/<dir>/plugin.json and each --plugin folder, each built into the simulator."""
+    import json
+    folders = [p.parent for p in sorted((REPO / "plugins" / "examples").glob("*/plugin.json"))] + EXTERNAL
+    for folder in folders:
+        yield folder, json.loads((folder / "plugin.json").read_text(encoding="utf-8-sig"))
 
 
 def plugin_sources():
@@ -146,7 +208,7 @@ def plugin_table():
 def scene_table(scenes):
     """Writes the list of app scenes for `clawpal_sim.exe <dir> <look> - app <key>`."""
     OUT.mkdir(parents=True, exist_ok=True)
-    names = [s.stem for s in scenes]
+    names = [name for _, name in scenes]
     lines = ['#include "sim_scene.h"', '#include <string.h>']
     lines += [f"int sim_scene_{n}(void);" for n in names]
     lines += ["int sim_app_scene(const char *key)", "{"]
@@ -159,14 +221,22 @@ def scene_table(scenes):
 
 
 def compile_one(src: pathlib.Path):
-    rel = src.relative_to(REPO) if REPO in src.parents and OUT not in src.parents else src.name
-    obj = OBJ / (str(rel).replace(os.sep, "_").replace("/", "_") + ".o")
-    deps = [src, *FW.rglob("*.h"), *(REPO / "plugins" / "sdk").rglob("*.h"), *FW.rglob("*.inc"), * (REPO / "firmware" / "components" / "board" / "include").glob("*.h"), HERE / "shim" / "sim_force.h", HERE / "shim" / "sdkconfig.h"]
+    if REPO in src.parents and OUT not in src.parents:
+        rel = str(src.relative_to(REPO))
+    else:
+        # Outside the repository (or generated): the name plus a hash of the path keeps two
+        # plugins' main.c apart.
+        rel = src.stem + "_" + hashlib.sha256(str(src).encode()).hexdigest()[:10] + src.suffix
+    obj = OBJ / (rel.replace(os.sep, "_").replace("/", "_") + ".o")
+    own = plugin_includes(src)
+    deps = [src, *FW.rglob("*.h"), *(REPO / "plugins" / "sdk").rglob("*.h"), *FW.rglob("*.inc"), * (REPO / "firmware" / "components" / "board" / "include").glob("*.h"), HERE / "shim" / "sim_force.h", HERE / "shim" / "sdkconfig.h",
+            HERE / "sim_plugins.h", HERE / "sim_scene.h", *(h for folder in own for h in folder.glob("*.h"))]
     if obj.exists() and obj.stat().st_mtime > max(d.stat().st_mtime for d in deps):
         return obj, None
     # An example plugin's entry is renamed so several can live in one program.
     plugin = {str(path): pid for path, pid in plugin_sources()}.get(str(src))
     extra = [f"-Dclawpal_plugin_main=sim_plugin_main_{plugin}"] if plugin else []
+    extra += [f"-I{folder}" for folder in own]
     cmd = [sys.executable, "-m", "ziglang", "cc", *FLAGS, *extra, "-c", str(src), "-o", str(obj)]
     result = subprocess.run(cmd, capture_output=True, text=True)
     return obj, (result.stderr if result.returncode else None)

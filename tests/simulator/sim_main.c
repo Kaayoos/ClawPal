@@ -937,8 +937,16 @@ void sim_send(void){send_stats();}
 void sim_live(double ms){live(ms);}
 void sim_save(const char *name){save_frame(name);}
 bool sim_shows(const char *text){return find_label(lv_scr_act(),text)!=NULL;}
+static bool find_part(lv_obj_t *root,const char *text){
+    if(lv_obj_has_flag(root,LV_OBJ_FLAG_HIDDEN))return false;
+    if(lv_obj_check_type(root,&lv_label_class)&&strstr(lv_label_get_text(root),text))return true;
+    for(uint32_t i=0;i<lv_obj_get_child_cnt(root);++i)if(find_part(lv_obj_get_child(root,i),text))return true;return false;
+}
+bool sim_shows_part(const char *text){return find_part(lv_scr_act(),text);}
 void sim_tap(const char *text){tap_label(text);}
 void sim_tap_overlay(const char *text){tap_overlay_label(text);}
+void sim_set_location(const char *name,double latitude,double longitude){snprintf(settings.city,sizeof(settings.city),"%s",name?name:"");settings.latitude=latitude;settings.longitude=longitude;buddy_ui_apply_settings(&settings);live(100);}
+void sim_set_clock_24h(bool on){settings.use_24h=on;buddy_ui_apply_settings(&settings);live(100);}
 void sim_open_menu(void){buddy_ui_select_app(BUDDY_APP_HOME);live(600);tap(46,H-22,90);live(500);}
 void sim_scroll(void){scroll_page();}
 int sim_width(void){return W;}
