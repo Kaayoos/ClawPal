@@ -20,6 +20,17 @@ void sim_save(const char *name);
 bool sim_shows(const char *text);
 /* Taps the control labelled `text`. */
 void sim_tap(const char *text);
+/* A visible label that contains `text`. */
+bool sim_shows_part(const char *text);
+/* The same on a full-screen prompt, whose buttons may sit where the footer is. */
+void sim_tap_overlay(const char *text);
+/* The display's place (Clock & weather; an empty name is no place) and its 12/24-hour choice,
+ * as plugins read them with cp_location and cp_clock_24h. Scenes start in Warsaw, 24-hour. */
+void sim_set_location(const char *name, double latitude, double longitude);
+void sim_set_clock_24h(bool on);
+/* Home's Apps menu, opened from its footer; then one page further down it. */
+void sim_open_menu(void);
+void sim_scroll(void);
 /* The screen's width: 800, 480 or 320. */
 int sim_width(void);
 

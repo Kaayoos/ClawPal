@@ -298,6 +298,34 @@ static const char text_0_play_pause[] = "Play/pause";
 static const char text_0_playback_returns_when_your_pc_reconnects[] = "Playback returns when your PC reconnects.";
 static const char text_0_playing[] = "Playing";
 static const char text_0_playing_on_your_pc[] = "Playing on your PC";
+static const char text_0_plugin_author_label[] = "Author";
+static const char text_0_plugin_cancel[] = "Cancel";
+static const char text_0_plugin_crashed_body[] = "ClawPal restarted while this app was running. Turn it back on only if you trust it.";
+static const char text_0_plugin_crashed_eyebrow[] = "App turned off";
+static const char text_0_plugin_crashed_title_s[] = "%s stopped working and was turned off";
+static const char text_0_plugin_dev_badge[] = "DEV";
+static const char text_0_plugin_developer_off[] = "Developer mode: off";
+static const char text_0_plugin_developer_on[] = "Developer mode: on";
+static const char text_0_plugin_done[] = "Done";
+static const char text_0_plugin_dont_trust[] = "Don't trust";
+static const char text_0_plugin_failed[] = "Couldn't start";
+static const char text_0_plugin_failed_title_s[] = "%s couldn't start";
+static const char text_0_plugin_info_eyebrow[] = "App info";
+static const char text_0_plugin_needs_newer[] = "Needs a newer ClawPal";
+static const char text_0_plugin_remove[] = "Remove";
+static const char text_0_plugin_remove_body[] = "The app and what it saved on this display are deleted.";
+static const char text_0_plugin_remove_title_s[] = "Remove '%s'?";
+static const char text_0_plugin_status_label[] = "Status";
+static const char text_0_plugin_tap_to_trust[] = "Open it to trust it";
+static const char text_0_plugin_trust[] = "Trust";
+static const char text_0_plugin_trust_body[] = "Unverified app, full access to ClawPal, your Wi-Fi and network.";
+static const char text_0_plugin_trust_eyebrow[] = "Unverified app";
+static const char text_0_plugin_trust_title_s[] = "Trust '%s'?";
+static const char text_0_plugin_turn_on[] = "Turn back on";
+static const char text_0_plugin_turned_off[] = "Turned off";
+static const char text_0_plugin_unverified[] = "Unverified";
+static const char text_0_plugin_verified[] = "Verified";
+static const char text_0_plugin_version_label[] = "Version";
 static const char text_0_pm[] = "PM";
 static const char text_0_precip[] = "Precip. %";
 static const char text_0_precipitation[] = "Precipitation";
@@ -800,6 +828,34 @@ static const char text_1_play_pause[] = "Odtwórz/pauza";
 static const char text_1_playback_returns_when_your_pc_reconnects[] = "Odtwarzanie wróci, gdy PC się połączy.";
 static const char text_1_playing[] = "Odtwarzanie";
 static const char text_1_playing_on_your_pc[] = "Gra na Twoim PC";
+static const char text_1_plugin_author_label[] = "Autor";
+static const char text_1_plugin_cancel[] = "Anuluj";
+static const char text_1_plugin_crashed_body[] = "ClawPal uruchomił się ponownie, gdy ta aplikacja działała. Włącz ją znowu tylko, jeśli jej ufasz.";
+static const char text_1_plugin_crashed_eyebrow[] = "Aplikacja wyłączona";
+static const char text_1_plugin_crashed_title_s[] = "%s przestała działać i została wyłączona";
+static const char text_1_plugin_dev_badge[] = "DEV";
+static const char text_1_plugin_developer_off[] = "Tryb dewelopera: wył.";
+static const char text_1_plugin_developer_on[] = "Tryb dewelopera: wł.";
+static const char text_1_plugin_done[] = "Gotowe";
+static const char text_1_plugin_dont_trust[] = "Nie ufaj";
+static const char text_1_plugin_failed[] = "Nie uruchomiła się";
+static const char text_1_plugin_failed_title_s[] = "%s nie uruchomiła się";
+static const char text_1_plugin_info_eyebrow[] = "O aplikacji";
+static const char text_1_plugin_needs_newer[] = "Wymaga nowszego ClawPal";
+static const char text_1_plugin_remove[] = "Usuń";
+static const char text_1_plugin_remove_body[] = "Aplikacja i to, co zapisała na wyświetlaczu, zostaną usunięte.";
+static const char text_1_plugin_remove_title_s[] = "Usunąć '%s'?";
+static const char text_1_plugin_status_label[] = "Stan";
+static const char text_1_plugin_tap_to_trust[] = "Otwórz, aby jej zaufać";
+static const char text_1_plugin_trust[] = "Zaufaj";
+static const char text_1_plugin_trust_body[] = "Niezweryfikowana aplikacja, pełny dostęp do ClawPal, Twojej sieci Wi-Fi i sieci lokalnej.";
+static const char text_1_plugin_trust_eyebrow[] = "Niezweryfikowana aplikacja";
+static const char text_1_plugin_trust_title_s[] = "Zaufać '%s'?";
+static const char text_1_plugin_turn_on[] = "Włącz ponownie";
+static const char text_1_plugin_turned_off[] = "Wyłączona";
+static const char text_1_plugin_unverified[] = "Niezweryfikowana";
+static const char text_1_plugin_verified[] = "Zweryfikowana";
+static const char text_1_plugin_version_label[] = "Wersja";
 static const char text_1_pm[] = "PM";
 static const char text_1_precip[] = "Opady %";
 static const char text_1_precipitation[] = "Opady";
@@ -1304,6 +1360,34 @@ const char *const buddy_language_texts[][BT_COUNT] = {
         text_0_playback_returns_when_your_pc_reconnects,
         text_0_playing,
         text_0_playing_on_your_pc,
+        text_0_plugin_author_label,
+        text_0_plugin_cancel,
+        text_0_plugin_crashed_body,
+        text_0_plugin_crashed_eyebrow,
+        text_0_plugin_crashed_title_s,
+        text_0_plugin_dev_badge,
+        text_0_plugin_developer_off,
+        text_0_plugin_developer_on,
+        text_0_plugin_done,
+        text_0_plugin_dont_trust,
+        text_0_plugin_failed,
+        text_0_plugin_failed_title_s,
+        text_0_plugin_info_eyebrow,
+        text_0_plugin_needs_newer,
+        text_0_plugin_remove,
+        text_0_plugin_remove_body,
+        text_0_plugin_remove_title_s,
+        text_0_plugin_status_label,
+        text_0_plugin_tap_to_trust,
+        text_0_plugin_trust,
+        text_0_plugin_trust_body,
+        text_0_plugin_trust_eyebrow,
+        text_0_plugin_trust_title_s,
+        text_0_plugin_turn_on,
+        text_0_plugin_turned_off,
+        text_0_plugin_unverified,
+        text_0_plugin_verified,
+        text_0_plugin_version_label,
         text_0_pm,
         text_0_precip,
         text_0_precipitation,
@@ -1808,6 +1892,34 @@ const char *const buddy_language_texts[][BT_COUNT] = {
         text_1_playback_returns_when_your_pc_reconnects,
         text_1_playing,
         text_1_playing_on_your_pc,
+        text_1_plugin_author_label,
+        text_1_plugin_cancel,
+        text_1_plugin_crashed_body,
+        text_1_plugin_crashed_eyebrow,
+        text_1_plugin_crashed_title_s,
+        text_1_plugin_dev_badge,
+        text_1_plugin_developer_off,
+        text_1_plugin_developer_on,
+        text_1_plugin_done,
+        text_1_plugin_dont_trust,
+        text_1_plugin_failed,
+        text_1_plugin_failed_title_s,
+        text_1_plugin_info_eyebrow,
+        text_1_plugin_needs_newer,
+        text_1_plugin_remove,
+        text_1_plugin_remove_body,
+        text_1_plugin_remove_title_s,
+        text_1_plugin_status_label,
+        text_1_plugin_tap_to_trust,
+        text_1_plugin_trust,
+        text_1_plugin_trust_body,
+        text_1_plugin_trust_eyebrow,
+        text_1_plugin_trust_title_s,
+        text_1_plugin_turn_on,
+        text_1_plugin_turned_off,
+        text_1_plugin_unverified,
+        text_1_plugin_verified,
+        text_1_plugin_version_label,
         text_1_pm,
         text_1_precip,
         text_1_precipitation,

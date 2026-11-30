@@ -10,6 +10,9 @@ payload/firmware/**/*.bin
 payload/firmware/*.bin
 # Per-board manifests carry generated hashes and are built by CI.
 payload/boards/
+# Plugin builds (scripts/plugin.py)
+plugins/**/build/
+tests/plugins/*/build/
 # Desktop firmware simulator outputs
 .sim-output/
 payload/tools/**/*.exe

@@ -52,6 +52,9 @@ public static class Protocol
     }
 
     public static bool IsLowerHex(string? value, int length) => value?.Length == length && value.All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f');
+    /* A plugin id (docs/PLUGINS.md): 2 to 13 of a-z, 0-9 and _, starting with a letter. Its app key is "p_" + id. */
+    public static bool IsPluginId(string? value) => value is { Length: >= 2 and <= 13 } && value[0] is >= 'a' and <= 'z' &&
+        value.All(c => c is >= 'a' and <= 'z' or >= '0' and <= '9' or '_');
     public static long? ParseAcknowledgement(ReadOnlySpan<byte> payload)
     {
         if (payload.Length > 4096) return null;

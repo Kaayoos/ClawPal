@@ -1,4 +1,4 @@
-param([string]$Version)
+param([string]$Version,[string]$Python='python')
 $ErrorActionPreference='Stop'
 $repo=Split-Path -Parent $PSScriptRoot
 $catalog=Get-Content -LiteralPath (Join-Path $repo 'boards/catalog.json') -Raw | ConvertFrom-Json
@@ -28,6 +28,9 @@ foreach($model in $catalog.Boards){
 }
 $manifest=[ordered]@{schema=2;version=$default.Version;boards=$releases}
 $manifest | ConvertTo-Json -Depth 7 | Set-Content -LiteralPath (Join-Path $dist 'clawpal-release.json') -Encoding utf8
+# Every board keeps at least 256 KB of its OTA slot free; this prints each board's room left.
+& $Python (Join-Path $PSScriptRoot 'check-image-space.py') --dist $dist
+if($LASTEXITCODE -ne 0){throw 'A board has less than 256 KB of its OTA slot free'}
 $setup=Join-Path $dist 'ClawPal-Setup.exe'
 if(-not(Test-Path -LiteralPath $setup)){throw 'Build ClawPal-Setup.exe before packaging a release'}
 if([Version](Get-Item -LiteralPath $setup).VersionInfo.FileVersion -ne [Version]($default.Version+'.0')){throw 'Installer and firmware versions differ'}

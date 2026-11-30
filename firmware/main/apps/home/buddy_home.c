@@ -251,7 +251,7 @@ lv_obj_t *buddy_home_create(lv_obj_t *screen)
             if (live && home.live_count < sizeof(home.live_icons) / sizeof(home.live_icons[0])) home.live_icons[home.live_count++] = live;
         } else if (tiny) buddy_app_icon_create(icon, (buddy_app_t)app, 6, 6, 32);
         else buddy_app_icon_create(icon,(buddy_app_t)app,5,5,56);
-        home.titles[app] = label(row, BT(def->name), text_x, tiny ? 6 : 4, text_w, &buddy_language_font_24, HOME_INK);
+        home.titles[app] = label(row, buddy_app_title(def, false), text_x, tiny ? 6 : 4, text_w, &buddy_language_font_24, HOME_INK);
         home.statuses[app] = label(row, BT(BT_WAITING), text_x, tiny ? 32 : 38, text_w, &buddy_language_font_20, HOME_SECONDARY);
         lv_obj_set_height(home.statuses[app], tiny ? 20 : 27);
         if (!crab && !square) {
@@ -340,6 +340,7 @@ void buddy_home_refresh(void)
     for (unsigned app = 0; app < BUDDY_APPS_MAX; ++app) {
         const buddy_app_def_t *def = home.statuses[app] ? buddy_apps_find(app) : NULL;
         if (def && def->status) set_text(home.statuses[app], def->status(value, sizeof(value), true));
+        if (def && def->title) set_text(home.titles[app], def->title(false));
     }
     for (unsigned i = 0; i < home.live_count; ++i) lv_obj_invalidate(home.live_icons[i]);
     if (!home.week) return;

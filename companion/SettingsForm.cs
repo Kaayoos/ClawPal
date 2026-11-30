@@ -6,10 +6,11 @@ namespace ClawPal.Companion;
 
 internal sealed partial class SettingsForm : ClawWindow
 {
-    /* Rail order: what the display shows, then this PC. About opens from the version line. */
-    internal enum SettingsPage { Home, Apps, Shortcuts, Printers, Clock, Screen, Look, Pc, Connection, Updates, About, WhatsNew }
+    /* Rail order: what the display shows, then this PC. About opens from the version line.
+       Plugins came last, so the numbers of the pages before it stay as they were. */
+    internal enum SettingsPage { Home, Apps, Shortcuts, Printers, Clock, Screen, Look, Pc, Connection, Updates, About, WhatsNew, Plugins }
     /* Printers opens from Apps (the Printer app's Manage printers); the rail is full at the smallest window. */
-    private static readonly SettingsPage[][] Groups = [[SettingsPage.Home, SettingsPage.Apps, SettingsPage.Shortcuts, SettingsPage.Clock, SettingsPage.Screen, SettingsPage.Look], [SettingsPage.Pc, SettingsPage.Connection, SettingsPage.Updates]];
+    private static readonly SettingsPage[][] Groups = [[SettingsPage.Home, SettingsPage.Apps, SettingsPage.Plugins, SettingsPage.Shortcuts, SettingsPage.Clock, SettingsPage.Screen, SettingsPage.Look], [SettingsPage.Pc, SettingsPage.Connection, SettingsPage.Updates]];
     private readonly Configuration config;
     private readonly Connection connection;
     private readonly DeviceSettingsClient wireless;
@@ -73,7 +74,7 @@ internal sealed partial class SettingsForm : ClawWindow
         save.Click += async (_, _) => await Save();
         refresh.Tick += (_, _) => RefreshState(); refresh.Start();
         momentTimer.Tick += (_, _) => { momentTimer.Stop(); if (moment is "happy") SetMoment(null); };
-        Shown += async (_, _) => { if (!preview) { await LoadDisplay(); await RefreshFirmware(); } };
+        Shown += async (_, _) => { if (!preview) { await LoadDisplay(); await RefreshFirmware(); await LoadPlugins(); } else await LoadPlugins(); };
         FormClosing += (_, e) => { if (e.CloseReason == CloseReason.UserClosing && !preview) { e.Cancel = true; Hide(); } };
         L.Changed += LanguageChanged; ShowPage(SettingsPage.Home); RefreshState();
     }
@@ -81,14 +82,14 @@ internal sealed partial class SettingsForm : ClawWindow
     internal const int NavTop = 116, NavRow = 42, GroupGap = 18;
     private static string PageName(SettingsPage page) => page switch
     {
-        SettingsPage.Home => L.Text("home"), SettingsPage.Apps => L.Text("apps"), SettingsPage.Shortcuts => L.Text("shortcuts"), SettingsPage.Printers => L.Text("printers"), SettingsPage.Clock => L.Text("clock_weather"),
+        SettingsPage.Home => L.Text("home"), SettingsPage.Apps => L.Text("apps"), SettingsPage.Plugins => L.Text("plugins_nav"), SettingsPage.Shortcuts => L.Text("shortcuts"), SettingsPage.Printers => L.Text("printers"), SettingsPage.Clock => L.Text("clock_weather"),
         SettingsPage.Screen => L.Text("screen"), SettingsPage.Look => L.Text("look_language"), SettingsPage.Pc => L.Text("pc_app_nav"), SettingsPage.Connection => L.Text("connection_nav"),
         SettingsPage.Updates => L.Text("updates"), SettingsPage.WhatsNew => L.Text("whats_new_title"), _ => L.Text("about_clawpal")
     };
     /* Each page has a crab doing its thing; saving and problems take over for a moment. */
     private static string Mood(SettingsPage page) => page switch
     {
-        SettingsPage.Apps => "music", SettingsPage.Shortcuts => "typing", SettingsPage.Printers => "working", SettingsPage.Clock => "sunny", SettingsPage.Screen => "night", SettingsPage.Look => "happy",
+        SettingsPage.Apps => "music", SettingsPage.Plugins => "carrying", SettingsPage.Shortcuts => "typing", SettingsPage.Printers => "working", SettingsPage.Clock => "sunny", SettingsPage.Screen => "night", SettingsPage.Look => "happy",
         SettingsPage.Pc => "working", SettingsPage.Connection => "thinking", SettingsPage.Updates => "carrying", SettingsPage.WhatsNew => "happy", _ => "idle"
     };
     private void SetMoment(string? state)
@@ -185,7 +186,7 @@ internal sealed partial class SettingsForm : ClawWindow
         moment = null; crab.State = connection.Updates.Busy ? "working" : Mood(index);
         switch (index)
         {
-            case SettingsPage.Home: HomePage(); break; case SettingsPage.Apps: AppsPage(); break; case SettingsPage.Shortcuts: ShortcutsPage(); break; case SettingsPage.Printers: PrintersPage(); break;
+            case SettingsPage.Home: HomePage(); break; case SettingsPage.Apps: AppsPage(); break; case SettingsPage.Plugins: PluginsPage(); break; case SettingsPage.Shortcuts: ShortcutsPage(); break; case SettingsPage.Printers: PrintersPage(); break;
             case SettingsPage.Clock: ClockPage(); break; case SettingsPage.Screen: ScreenPage(); break; case SettingsPage.Look: LookPage(); break;
             case SettingsPage.Pc: PcPage(); break; case SettingsPage.Connection: ConnectionPage(); break; case SettingsPage.Updates: UpdatesPage(); break; case SettingsPage.WhatsNew: WhatsNewPage(); break; default: AboutPage(); break;
         }
@@ -210,6 +211,14 @@ internal sealed partial class SettingsForm : ClawWindow
         var licenses = new ClawButton { Text = L.Text("open_licenses") };
         licenses.Click += (_, _) => { if (preview) return; Installer.PreparePayload(); Process.Start(new ProcessStartInfo(Path.Combine(Installer.PayloadPath, "licenses", "THIRD_PARTY_NOTICES.txt")) { UseShellExecute = true }); };
         credits.Add(Row(0, (licenses, 230)));
+        if (connection.Updates.Device is { MaxBytes: > 0, ImageBytes: > 0 } || preview)
+        {
+            long image = preview ? 2_691_072 : connection.Updates.Device!.ImageBytes, room = preview ? 4_128_768 : connection.Updates.Device!.MaxBytes;
+            var display = p.Add(new ClawSection(L.Text("about_display_title")));
+            /* Under 256 KB to spare, only the plain warning: the numbers would mean nothing to most people. */
+            display.Add(ClawTheme.Label(FirmwareSpace.Low(image, room) ? L.Text("about_firmware_space_low") : L.Text("about_firmware_space", FirmwareSpace.Megabytes(image), FirmwareSpace.Megabytes(room)),
+                560, ClawTheme.Body, false, 24));
+        }
         p.Add(Note(L.Text("about_device_hint")));
     }
 
@@ -286,7 +295,7 @@ internal sealed partial class SettingsForm : ClawWindow
         if (addApps is null || addNote is null) return;
         foreach (Control chip in addApps.Controls.Cast<Control>().ToArray()) chip.Dispose();
         bool full = draft.HomeOrder.Length >= 5;
-        var waiting = DisplayApps.All.Where(a => draft.Enabled(a) && !draft.HomeOrder.Contains(a.Key)).ToArray();
+        var waiting = DisplayApps.WithPlugins.Where(a => draft.Enabled(a) && !draft.HomeOrder.Contains(a.Key)).ToArray();
         addNote.Text = waiting.Length == 0 ? L.Text("all_enabled_apps_are_on_home") : full ? L.Text("home_is_full_remove_one") : L.Text("click_an_app_to_add_it");
         foreach (var app in waiting)
         {
@@ -319,6 +328,8 @@ internal sealed partial class SettingsForm : ClawWindow
             else options.Dispose();
         }
         p.Add(Note(L.Text("turning_an_app_off_also_removes_its_home_shortcut")));
+        var more = new ClawButton { Text = L.Text("plugins_open") }; more.Click += (_, _) => ShowPage(SettingsPage.Plugins);
+        p.Add(Row(0, (more, 260)));
     }
     private sealed record DeckSize(int Tiles) { public override string ToString() => L.Text("n_tiles", Tiles); }
     /* The deck as the display shows it, beside everything about the chosen tile. */
@@ -583,18 +594,19 @@ internal sealed partial class SettingsForm : ClawWindow
         try
         {
             draft.Validate(); shortcutDeck.Validate();
-            if (preview) { deviceDirty = pcDirty = shortcutsDirty = false; status.Text = L.Text("preview_only_no_settings_changed"); SetMoment("happy"); return; }
+            if (preview) { deviceDirty = pcDirty = shortcutsDirty = false; pluginValues.Clear(); status.Text = L.Text("preview_only_no_settings_changed"); SetMoment("happy"); return; }
             if (pcDirty) { Startup.Set(startup); foreach (var (_, choice) in appChoices) choice.Apply(config); appChoices.Clear(); config.SetAutoOpen(auto); config.Paused = paused; config.CompanionLanguage = pcLanguage; config.Save(); L.SetLanguage(pcLanguage); connection.SetAutoOpen(auto); connection.SetPaused(paused); pcDirty = false;
                 if (PinShortcutChanged?.Invoke() == false) pinTaken = true; }
             if (shortcutsDirty) { config.SetShortcuts(shortcutDeck); connection.ShortcutsChanged(); shortcutsDirty = false; }
             if (deviceDirty) { config.SetDisplaySettings(draft); deviceDirty = false; }
             if (config.SettingsPending) { using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(16)); await wireless.SyncAsync(timeout.Token); }
+            await SavePluginSettings();
             // Saved, but another app already owns the pin shortcut: say so rather than fail silently.
             if (pinTaken) { status.Text = L.Text("pin_shortcut_taken", config.PinShortcut.Text()); SetMoment("error"); pinTaken = false; }
             else { status.Text = L.Text("saved_your_desk_your_way"); SetMoment("happy"); }
         }
         catch (Exception e) { status.Text = config.SettingsPending ? L.Text("saved_on_this_pc") + DeviceSettingsClient.FailureMessage(e) : e.Message; SetMoment(e is ArgumentException ? "error" : null); }
-        finally { saving = false; save.Enabled = deviceDirty || pcDirty; }
+        finally { saving = false; if (pluginValues.Count > 0) pcDirty = true; save.Enabled = deviceDirty || pcDirty; }
     }
     internal void ShowUpdates() { ShowPage(SettingsPage.Updates); Show(); Activate(); }
     internal void ReportProblem(string message) { status.Text = message; SetMoment("error"); Show(); Activate(); }
@@ -603,6 +615,7 @@ internal sealed partial class SettingsForm : ClawWindow
         ClawTheme.Still = true; Directory.CreateDirectory(directory); Show(); Application.DoEvents();
         void Capture(string name) { Application.DoEvents(); using var bitmap = new Bitmap(Width, Height); DrawToBitmap(bitmap, new Rectangle(Point.Empty, Size)); bitmap.Save(Path.Combine(directory, name + ".png"), ImageFormat.Png); }
         for (int i = 0; i <= (int)SettingsPage.WhatsNew; i++) { ShowPage((SettingsPage)i); Capture($"settings-{i}"); if (pages.MaximumOffset > 0) { pages.ScrollTo(pages.MaximumOffset); Capture($"settings-{i}-end"); } }
+        ShowPage(SettingsPage.Plugins); Capture("settings-plugins"); if (pages.MaximumOffset > 0) { pages.ScrollTo(pages.MaximumOffset); Capture("settings-plugins-end"); }
         // Media's synced lyrics, which sit midway down Apps.
         ShowPage(SettingsPage.Apps);
         Control? Find(Control root, string text) { if (root.Text == text) return root; foreach (Control child in root.Controls) if (Find(child, text) is { } found) return found; return null; }

@@ -38,7 +38,17 @@ public sealed record FirmwareRelease(int Schema,string Version,string Board,stri
     }
 }
 
-public sealed record FirmwareInfo(string Board,string Layout,string Version,bool OtaReady,bool Confirmed,string Partition,int MaxBytes);
+public sealed record FirmwareInfo(string Board,string Layout,string Version,bool OtaReady,bool Confirmed,string Partition,int MaxBytes,long ImageBytes=0,FirmwarePlugins? Plugins=null);
+/* The display's plugin storage, as its firmware info reports it (firmware with plugins only). */
+public sealed record FirmwarePlugins(int Slots,int Used,long Bytes,long Capacity);
+/* Room in the firmware update slot: a release must leave at least 256 KB of it free
+   (scripts/check-image-space.py), and About warns plainly if a display's image ever doesn't. */
+public static class FirmwareSpace
+{
+    public const long Reserve=256*1024;
+    public static bool Low(long image,long slot)=>slot>0&&slot-image<Reserve;
+    public static string Megabytes(long bytes)=>(bytes/1048576.0).ToString(bytes>=10*1048576?"0":"0.0",L.Culture)+" MB";
+}
 public sealed record ReleaseOffer(FirmwareRelease Release,Uri Download,Uri SetupDownload);
 
 internal static class GithubFirmware

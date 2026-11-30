@@ -43,5 +43,7 @@ jobs:
           . /opt/esp/idf/export.sh
           # Throwaway container: the checkout and the SDK belong to other users.
           git config --global --add safe.directory '*'
+          # The plugin SDK for this API version, attached to the release beside the installer.
+          python scripts/package-plugin-sdk.py --out dist
           python scripts/local-release.py prepare --ci
           python scripts/local-release.py publish --ci

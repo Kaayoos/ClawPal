@@ -31,9 +31,9 @@ internal static class DesktopLayoutChecks
                 }
                 form.ClientSize=new(960,680);Application.DoEvents();
                 var side=Descendants(form).OfType<ClawButton>().Where(b=>b.Parent is Panel{Dock:DockStyle.Left}).ToArray();
-                Check(side.Length==10&&side.All(a=>side.All(b=>a==b||!a.Bounds.IntersectsWith(b.Bounds)))&&side.All(b=>b.Bottom<=b.Parent!.ClientSize.Height),
+                Check(side.Length==11&&side.All(a=>side.All(b=>a==b||!a.Bounds.IntersectsWith(b.Bounds)))&&side.All(b=>b.Bottom<=b.Parent!.ClientSize.Height),
                     "Every sidebar page and the Discord button fit without overlapping in the smallest window");
-                foreach(string name in new[]{"Apps","Shortcuts","Clock & weather","Screen","Look & language","PC app","Connection","Updates"}){
+                foreach(string name in new[]{"Apps","Plugins","Shortcuts","Clock & weather","Screen","Look & language","PC app","Connection","Updates"}){
                     Page(name);int left=scroll.Content.Left,width=scroll.Content.Width;NoNativeBars();Application.DoEvents();
                     scroll.ScrollTo(scroll.MaximumOffset);Application.DoEvents();
                     Check(scroll.Content.Left==left&&scroll.Content.Width==width,"Scrolling preserves page width and horizontal position");

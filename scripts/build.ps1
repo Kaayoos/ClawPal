@@ -50,4 +50,4 @@ if ($LASTEXITCODE -ne 0) { throw 'Publish failed' }
 Copy-Item (Join-Path $repo 'dist/ClawPal.Companion.exe') (Join-Path $repo 'dist/ClawPal-Setup.exe') -Force
 Write-Host 'Ready: dist/ClawPal-Setup.exe'
 
-& (Join-Path $PSScriptRoot 'package-release.ps1')
+& (Join-Path $PSScriptRoot 'package-release.ps1') -Python $Python

@@ -58,14 +58,15 @@ def drop_lines(path, needle):
 
 
 def free_id():
-    """The display's apps keep a number below 32 (ui/buddy_app.h); built-in ones use 0 to 11."""
-    used = set(range(12))
+    """The display's apps keep a number below 32 (ui/buddy_app.h); built-in ones use 0 to 11 and
+    the plugin slots 26 to 31 (plugins/buddy_plugin_host.h)."""
+    used = set(range(12)) | set(range(26, 32))
     for source in MAIN.glob("apps/*/*.c"):
         used |= {int(n) for n in re.findall(r"\.id\s*=\s*(\d+)", source.read_text(encoding="utf-8"))}
     for number in range(32):
         if number not in used:
             return number
-    sys.exit("the display has room for 32 apps and every number is taken")
+    sys.exit("the display has room for 26 built-in apps and every number is taken")
 
 
 def strings(key, name):
@@ -329,6 +330,8 @@ static void @KEY@_checks(void)
 def add(key, name):
     if not re.fullmatch(r"[a-z][a-z0-9_]{1,14}", key):
         sys.exit("an app's key is 2 to 15 lower-case letters, digits or underscores, starting with a letter")
+    if key.startswith("p_"):
+        sys.exit("keys starting with p_ belong to plugins (docs/PLUGINS.md)")
     model = read("firmware/main/include/buddy_model.h")
     if key in TAKEN or (MAIN / "apps" / key).exists() or re.search(rf"\b{key}\b", model.split("} buddy_stats_t;")[0][-3000:]) or \
             f'"{key}"' in read("companion/Apps/DisplayApps.cs") + "".join(p.read_text(encoding="utf-8") for p in (ROOT / "companion" / "Apps").glob("*.cs")):

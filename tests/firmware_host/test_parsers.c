@@ -29,6 +29,7 @@ static void check(bool value, const char *name)
 #include "test_lyrics.c"
 #include "test_pins.c"
 #include "test_settings_keys.c"
+#include "test_plugins.c"
 /* Each app's own checks from tests/firmware_host/apps/, listed by run.py. */
 #include "app_checks.inc"
 
@@ -213,7 +214,9 @@ int main(int argc, char **argv)
     pins_telemetry_checks();
     pin_jpeg_checks();
     app_checks();
+    plugin_checks();
     telemetry_fuzz(argc > 1 ? (unsigned)strtoul(argv[1], NULL, 10) : 200000);
+    plugin_fuzz(argc > 1 ? (unsigned)strtoul(argv[1], NULL, 10) : 200000);
     printf("%d firmware parser checks passed, %d failed\n", passed, failed);
     return failed ? 1 : 0;
 }

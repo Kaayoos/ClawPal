@@ -47,10 +47,17 @@ class ReleaseTests(unittest.TestCase):
         (folder / 'ClawPal-Setup.exe').write_bytes(b'MZtest-installer')
         (folder / 'ClawPal-Setup.exe.sha256').write_text(release.sha(folder / 'ClawPal-Setup.exe') + '  ClawPal-Setup.exe\n')
         (folder / 'clawpal-release.json').write_text(json.dumps({'schema': 2, 'version': '1.2.3', 'boards': rows}))
+        self.plugin_sdk(folder)
         catalog = {'Boards': models}
         (self.root / 'boards').mkdir()
         (self.root / 'boards/catalog.json').write_text(json.dumps(catalog))
         return folder, catalog
+
+    def plugin_sdk(self, folder, name='clawpal-plugin-sdk-1.0', minor=0):
+        with zipfile.ZipFile(folder / (name + '.zip'), 'w') as sdk:
+            sdk.writestr(name + '/plugin.py', 'print()')
+            sdk.writestr(name + '/API.md', '# API')
+            sdk.writestr(name + '/include/clawpal_plugin.h', '#define CLAWPAL_API_MAJOR 1\n#define CLAWPAL_API_MINOR %d\n' % minor)
 
     def bundle(self, folder):
         names = [*release.SOURCES, release.SDK_NAME, 'ClawPal-source.zip', 'ClawPal-licenses.zip']
@@ -70,7 +77,17 @@ class ReleaseTests(unittest.TestCase):
 
     def test_seven_board_package(self):
         folder, catalog = self.payload()
-        self.assertEqual(len(release.validate_payload(folder, '1.2.3', catalog)), 10)
+        self.assertEqual(len(release.validate_payload(folder, '1.2.3', catalog)), 11)
+
+    def test_plugin_sdk_is_a_release_asset(self):
+        folder, catalog = self.payload()
+        self.assertIn('clawpal-plugin-sdk-1.0.zip', release.validate_payload(folder, '1.2.3', catalog))
+        (folder / 'clawpal-plugin-sdk-1.0.zip').unlink()
+        with self.assertRaises(ValueError):
+            release.validate_payload(folder, '1.2.3', catalog)
+        self.plugin_sdk(folder, minor=1)
+        with self.assertRaises(ValueError):
+            release.validate_payload(folder, '1.2.3', catalog)
 
     def test_rejects_changed_firmware(self):
         folder, catalog = self.payload()
@@ -209,7 +226,7 @@ class ReleaseTests(unittest.TestCase):
             if '/assets?' in path:
                 return [{'name': name} for name in uploaded]
             if kwargs.get('method') == 'PATCH':
-                self.assertEqual(len(uploaded), 11)
+                self.assertEqual(len(uploaded), 12)
                 return {'html_url': 'https://github.com/Kaayoos/clawpal/releases/tag/v1.2.3'}
             return {'draft': True, 'id': 1}
         with patch.object(release, 'preflight', return_value=('1.2.3', 'abc')), \

@@ -89,6 +89,36 @@ internal static class UiChecks
                     Check(Descendants(form).OfType<ClawSwitch>().Any(s => s.Text == L.Text("start_clawpal_with_windows")) && !Descendants(form).OfType<ClawSwitch>().Any(s => s.Text == L.Text("claude_live_limits")), "The PC app page keeps only settings for the PC app itself");
                     Page("Connection");
                     Check(Descendants(form).OfType<WifiPicker>().Single().Networks.Items.Count == 3, "Changing Wi-Fi also offers nearby networks");
+                    // Plugins have a page of their own; the preview shows the example plugin.
+                    Check(!Descendants(form).OfType<ClawButton>().Any(b => b.Text == L.Text("plugin_install_button")), "Install plugin from file is not on the other pages");
+                    Page("Apps");
+                    Check(!Descendants(form).OfType<ClawButton>().Any(b => b.Text == L.Text("plugin_install_button")) && !Descendants(form).OfType<ClawSwitch>().Any(s => s.AccessibleName == "Hello"),
+                          "Plugins are not listed on the Apps page");
+                    Page("Plugins");
+                    var labels = Descendants(form).OfType<Label>().Select(l => l.Text).ToArray();
+                    Check(labels.Contains(L.Text("plugins_storage_used", 1, 6, 8)) && labels.Contains(L.Text("plugins_developer_off")), "Plugins says how many slots are used, how much room they take, and developer mode");
+                    Check(Descendants(form).OfType<ClawButton>().Any(b => b.Text == L.Text("plugin_install_button")) && labels.Contains(L.Text("plugins_gallery_note")),
+                          "Install from file is on the Plugins page, beside the place for the gallery");
+                    Check(labels.Any(l => l.Contains(L.Text("plugin_version", "1.0.0")) && l.Contains(L.Text("plugin_unverified")) && l.Contains(L.Text("plugin_size", 8))) &&
+                          Descendants(form).OfType<ClawButton>().Any(b => b.Text == L.Text("plugin_remove_button")), "Each plugin shows its version, whether it is verified, its size and Remove");
+                    Check(labels.Contains(PluginClient.Declarations(["network", "storage", "settings"], [new("api.github.com", "One line of GitHub's zen when you ask for it")])) &&
+                          labels.Any(l => l.Contains("api.github.com")), "Each plugin shows what its author declares it uses and connects to");
+                    var wave = Descendants(form).OfType<ChoiceBox>().Single(c => c.Text == "Gentle wave");
+                    Check(Descendants(form).OfType<ClawSwitch>().Any(s => s.Text == "Fetch a line when the app opens" && s.Checked) && Descendants(form).OfType<ClawSwitch>().Any(s => s.AccessibleName == "Hello"),
+                          "Each plugin has its switch and its own settings from its manifest");
+                    wave.SelectedIndex = 2; Application.DoEvents();
+                    var pending = Field<Dictionary<string, Dictionary<string, string>>>(form, "pluginValues");
+                    Check(pending.TryGetValue("hello", out var values) && values["wave"] == "lively", "Changing a plugin's setting waits for Save");
+                    wave.SelectedIndex = 1; Application.DoEvents();
+                    Check(!pending.ContainsKey("hello"), "Changing it back leaves nothing to save");
+                    Page("Home");
+                    Check(Descendants(form).OfType<AppChip>().Any(c => c.App.Key == "p_hello" && c.App is PluginApp), "Home's editor offers installed plugins too");
+                    typeof(SettingsForm).GetMethod("ShowPage", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.Invoke(form, [SettingsForm.SettingsPage.About]);
+                    Application.DoEvents();
+                    Check(Descendants(form).OfType<Label>().Any(l => l.Text == L.Text("about_firmware_space", FirmwareSpace.Megabytes(2_691_072), FirmwareSpace.Megabytes(4_128_768))),
+                          "About says how much of the update space the firmware takes");
+                    Check(!FirmwareSpace.Low(2_691_072, 4_128_768) && !FirmwareSpace.Low(3_145_728 - 262_144, 3_145_728) && FirmwareSpace.Low(3_145_728 - 262_143, 3_145_728) && !FirmwareSpace.Low(100, 0),
+                          "Under 256 KB of update space left counts as low");
                     form.Close();
                 }
             }

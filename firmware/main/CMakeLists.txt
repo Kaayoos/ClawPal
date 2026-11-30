@@ -15,9 +15,10 @@ idf_component_register(
          "assets/buddy_numeral_font_96.c" "assets/buddy_numeral_font_48.c" "assets/buddy_numeral_font_32.c" "assets/buddy_numeral_font_24.c" "assets/buddy_numeral_font_128.c"
          "assets/buddy_display_font_20.c" "assets/buddy_display_font_24.c" "assets/buddy_display_font_32.c" "assets/buddy_display_font_48.c" "assets/buddy_display_font_96.c" "assets/buddy_display_font_128.c"
          "weather/buddy_weather.c" "weather/buddy_weather_parse.c"
+         "plugins/buddy_plugin_pkg.c" "plugins/buddy_plugin_manifest.c" "plugins/buddy_plugin_sig.c" "plugins/buddy_plugin_host.c" "plugins/buddy_plugin_json.c" "plugins/buddy_plugin_esp.c"
          "ui/buddy_theme.c" "ui/buddy_theme_data.c" "ui/buddy_app_icons.c" "ui/buddy_shortcut_data.c" "assets/buddy_home_logos.c" "ui/buddy_alert_scene.c"
          "../tests/display_power_policy.c" "../tests/weather_animation_policy.c" "../tests/weather_units.cpp"
-    INCLUDE_DIRS "language" "include" "ui" "network" "assets" "weather" "settings" "update" ${BUDDY_APP_INCLUDES}
+    INCLUDE_DIRS "language" "include" "ui" "network" "assets" "weather" "settings" "update" "plugins" "../../plugins/sdk/include" "../../plugins/sdk" ${BUDDY_APP_INCLUDES}
     REQUIRES board esp_wifi esp_netif esp_event esp_http_server esp_http_client nvs_flash json mbedtls lwip esp_timer esp_hw_support
-    PRIV_REQUIRES esp_app_format app_update bootloader_support espcoredump esp_partition
+    PRIV_REQUIRES esp_app_format app_update bootloader_support espcoredump esp_partition espressif__elf_loader
 )

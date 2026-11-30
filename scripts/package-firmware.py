@@ -15,6 +15,9 @@ if len(image)>model['MaxBytes'] or (model['Id']+'\0').encode() not in image:rais
 # Keep a tenth of the smaller OTA slot free so the next release still fits the 8 MB board.
 if len(image)>model['MaxBytes']*9//10:raise SystemExit(f'{len(image)} bytes leaves under 10% of the {model["MaxBytes"]}-byte OTA slot')
 print(f'{model["Id"]}: {len(image)} bytes, {100-len(image)*100//model["MaxBytes"]}% of the OTA slot free')
+# And never less than 256 KB, whatever the slot (check-image-space.py prints the room left).
+import subprocess,sys
+subprocess.run([sys.executable,str(root/'scripts/check-image-space.py'),'--board',model['Id'],str(build/'clawpal.bin')],check=True)
 sub='firmware' if args.board==catalog['Default'] else 'firmware/'+args.board
 target=root/'payload'/sub;target.mkdir(parents=True,exist_ok=True)
 offsets={'bootloader.bin':'0x0','partition-table.bin':'0x8000','clawpal.bin':'0x10000' if model['FlashBytes']==16777216 else '0x20000','ota-data-initial.bin':'0x800000' if model['FlashBytes']==16777216 else '0xf000'}

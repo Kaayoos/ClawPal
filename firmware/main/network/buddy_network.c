@@ -15,6 +15,7 @@
 #include "buddy_lyrics_parse.h"
 #include "buddy_pin_jpeg.h"
 #include "buddy_pins_page.h"
+#include "buddy_plugin_host.h"
 
 #include <ctype.h>
 #include <errno.h>
@@ -829,6 +830,105 @@ static esp_err_t lyrics_handler(httpd_req_t *request)
     return httpd_resp_sendstr(request, "{\"saved\":true}");
 }
 
+/* ---- Plugins (docs/PLUGINS.md) ---- */
+static bool query_number(httpd_req_t *request, const char *key, unsigned long maximum, unsigned long *out)
+{
+    char query[96], value[16], *end = NULL;
+    if (httpd_req_get_url_query_str(request, query, sizeof(query)) != ESP_OK ||
+        httpd_query_key_value(query, key, value, sizeof(value)) != ESP_OK || !value[0] || !isdigit((unsigned char)value[0])) return false;
+    errno = 0;
+    unsigned long number = strtoul(value, &end, 10);
+    if (errno || *end || number > maximum) return false;
+    *out = number;
+    return true;
+}
+
+static esp_err_t plugin_error(httpd_req_t *request, buddy_plugin_error_t error)
+{
+    char body[64];
+    snprintf(body, sizeof(body), "{\"error\":\"%s\"}", buddy_plugin_error_name(error));
+    httpd_resp_set_status(request, error == BUDDY_PLUGIN_ERR_STORAGE ? HTTPD_500 : "409 Conflict");
+    httpd_resp_set_type(request, "application/json");
+    return httpd_resp_sendstr(request, body);
+}
+
+/* GET /plugins: what is installed. */
+static esp_err_t plugins_get_handler(httpd_req_t *request)
+{
+    if (require_auth(request) != ESP_OK) return ESP_FAIL;
+    /* Six plugins with every name, icon line and setting their manifests allow fit in 64 KB. */
+    enum { DESCRIBE_MAX = 65536 };
+    char *body = heap_caps_malloc(DESCRIBE_MAX, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!body || !buddy_plugins_describe(body, DESCRIBE_MAX)) { free(body); return httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR, "Plugins"); }
+    httpd_resp_set_type(request, "application/json");
+    esp_err_t result = httpd_resp_sendstr(request, body);
+    free(body);
+    return result;
+}
+
+/* POST /plugin?offset=N&total=T: one chunk of a package, in order. The query is signed with the
+ * request; each chunk's body is checked against its signed hash, and the last one installs. */
+static esp_err_t plugin_upload_handler(httpd_req_t *request)
+{
+    if (require_auth(request) != ESP_OK) return ESP_FAIL;
+    unsigned long offset, total;
+    if (!query_number(request, "offset", BUDDY_PLUGIN_PACKAGE_MAX, &offset) || !query_number(request, "total", BUDDY_PLUGIN_PACKAGE_MAX, &total) ||
+        request->content_len <= 0 || request->content_len > BUDDY_PLUGIN_CHUNK_MAX)
+        return plugin_error(request, BUDDY_PLUGIN_ERR_UPLOAD);
+    uint8_t *chunk = read_signed_body(request, 0);
+    if (!chunk) return httpd_resp_send_err(request, HTTPD_400_BAD_REQUEST, "Chunk does not match its signature");
+    char result[256];
+    buddy_plugin_error_t error = buddy_plugins_upload((uint32_t)offset, chunk, (uint32_t)request->content_len, (uint32_t)total, result, sizeof(result));
+    free(chunk);
+    if (error != BUDDY_PLUGIN_OK) return plugin_error(request, error);
+    httpd_resp_set_type(request, "application/json");
+    return httpd_resp_sendstr(request, result);
+}
+
+/* POST /plugin-remove and /plugin-open: {"id":"..."}. Opening never trusts: an unverified plugin
+ * still waits for a Trust tap on the display. */
+static esp_err_t plugin_id_handler(httpd_req_t *request)
+{
+    if (require_auth(request) != ESP_OK) return ESP_FAIL;
+    if (request->content_len <= 0 || request->content_len > 128) return httpd_resp_send_err(request, HTTPD_400_BAD_REQUEST, "Invalid plugin");
+    uint8_t *body = read_signed_body(request, 1);
+    if (!body) return httpd_resp_send_err(request, HTTPD_400_BAD_REQUEST, "Body does not match its signature");
+    body[request->content_len] = 0;
+    cJSON *root = cJSON_ParseWithLength((const char *)body, request->content_len);
+    free(body);
+    const char *id = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(root, "id"));
+    bool remove = strcmp(request->uri, "/plugin-remove") == 0;
+    bool found = id && strlen(id) <= BUDDY_PLUGIN_ID_MAX && (remove ? buddy_plugins_remove_id(id) : buddy_plugins_open_id(id));
+    cJSON_Delete(root);
+    if (!found) return httpd_resp_send_err(request, HTTPD_404_NOT_FOUND, "No such plugin");
+    httpd_resp_set_type(request, "application/json");
+    return httpd_resp_sendstr(request, remove ? "{\"removed\":true}" : "{\"opened\":true}");
+}
+
+/* POST /plugin-settings: {"id":"...","values":{"key":value,...}}. Each value is checked against
+ * the plugin's manifest and kept in the plugin's own storage. */
+static esp_err_t plugin_settings_handler(httpd_req_t *request)
+{
+    if (require_auth(request) != ESP_OK) return ESP_FAIL;
+    if (request->content_len <= 0 || request->content_len > 2048) return httpd_resp_send_err(request, HTTPD_400_BAD_REQUEST, "Invalid settings");
+    uint8_t *body = read_signed_body(request, 1);
+    if (!body) return httpd_resp_send_err(request, HTTPD_400_BAD_REQUEST, "Body does not match its signature");
+    body[request->content_len] = 0;
+    cJSON *root = cJSON_ParseWithLength((const char *)body, request->content_len);
+    free(body);
+    const char *id = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(root, "id"));
+    const cJSON *values = cJSON_GetObjectItemCaseSensitive(root, "values");
+    char *text = id && strlen(id) <= BUDDY_PLUGIN_ID_MAX && cJSON_IsObject(values) ? cJSON_PrintUnformatted(values) : NULL;
+    bool found = false;
+    buddy_plugin_error_t error = text ? buddy_plugins_set_settings(id, text, strlen(text), &found) : BUDDY_PLUGIN_ERR_SETTINGS;
+    cJSON_free(text);
+    cJSON_Delete(root);
+    if (text && !found) return httpd_resp_send_err(request, HTTPD_404_NOT_FOUND, "No such plugin");
+    if (error != BUDDY_PLUGIN_OK) return plugin_error(request, error);
+    httpd_resp_set_type(request, "application/json");
+    return httpd_resp_sendstr(request, "{\"saved\":true}");
+}
+
 /* POST /pin: one pin's picture, a baseline JPEG. Telemetry names the pin; the display keeps
  * every pin's JPEG in PSRAM and decodes only the one on screen. */
 static esp_err_t pin_handler(httpd_req_t *request)
@@ -1101,7 +1201,7 @@ static esp_err_t start_monitor_server(void)
      * at once. With fewer, the least recently used purge could close the telemetry socket and
      * set the PC reconnecting in a loop. 7 + the server's own 3 stay well inside lwIP's 16. */
     config.max_open_sockets = 7;
-    config.max_uri_handlers = 18;
+    config.max_uri_handlers = 23;
     config.lru_purge_enable = true;
     config.close_fn = close_session;
     config.recv_wait_timeout = 3;
@@ -1144,6 +1244,16 @@ static esp_err_t start_monitor_server(void)
     ESP_RETURN_ON_ERROR(httpd_register_uri_handler(monitor_server, &clock_uri), TAG, "Clock URI");
     const httpd_uri_t pin = {.uri = "/pin", .method = HTTP_POST, .handler = pin_handler};
     ESP_RETURN_ON_ERROR(httpd_register_uri_handler(monitor_server, &pin), TAG, "Pin URI");
+    const httpd_uri_t plugins_read = {.uri = "/plugins", .method = HTTP_GET, .handler = plugins_get_handler};
+    const httpd_uri_t plugin_upload = {.uri = "/plugin", .method = HTTP_POST, .handler = plugin_upload_handler};
+    const httpd_uri_t plugin_remove = {.uri = "/plugin-remove", .method = HTTP_POST, .handler = plugin_id_handler};
+    const httpd_uri_t plugin_open = {.uri = "/plugin-open", .method = HTTP_POST, .handler = plugin_id_handler};
+    const httpd_uri_t plugin_settings = {.uri = "/plugin-settings", .method = HTTP_POST, .handler = plugin_settings_handler};
+    ESP_RETURN_ON_ERROR(httpd_register_uri_handler(monitor_server, &plugins_read), TAG, "Plugins URI");
+    ESP_RETURN_ON_ERROR(httpd_register_uri_handler(monitor_server, &plugin_upload), TAG, "Plugin upload URI");
+    ESP_RETURN_ON_ERROR(httpd_register_uri_handler(monitor_server, &plugin_remove), TAG, "Plugin remove URI");
+    ESP_RETURN_ON_ERROR(httpd_register_uri_handler(monitor_server, &plugin_open), TAG, "Plugin open URI");
+    ESP_RETURN_ON_ERROR(httpd_register_uri_handler(monitor_server, &plugin_settings), TAG, "Plugin settings URI");
     return httpd_register_uri_handler(monitor_server, &snapshot);
 }
 

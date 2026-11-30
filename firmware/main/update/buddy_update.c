@@ -12,6 +12,8 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "mbedtls/sha256.h"
+#include "esp_image_format.h"
+#include "buddy_plugin_host.h"
 
 static bool boot_ready;
 static bool reboot_pending;
@@ -61,6 +63,20 @@ bool buddy_update_boot_confirmed(void)
     return boot_ready;
 }
 
+/* The running image's length, read once: with the update slot's size it says how much room the
+ * next Wi-Fi update has (docs/UPDATES.md). */
+static uint32_t image_bytes(const esp_partition_t *running)
+{
+    static uint32_t bytes;
+    if(!bytes && running){
+        const esp_partition_pos_t position={.offset=running->address,.size=running->size};
+        esp_image_metadata_t metadata;
+        /* Signed images are padded to a 4 KB boundary and end with a 4 KB signature sector. */
+        if(esp_image_get_metadata(&position,&metadata)==ESP_OK)bytes=((metadata.image_len+4095u)&~4095u)+4096u;
+    }
+    return bytes;
+}
+
 esp_err_t buddy_update_info(httpd_req_t *request)
 {
     const esp_partition_t *running=esp_ota_get_running_partition();
@@ -75,6 +91,11 @@ esp_err_t buddy_update_info(httpd_req_t *request)
     cJSON_AddBoolToObject(json,"confirmed",boot_ready && !pending_validation());
     cJSON_AddStringToObject(json,"partition",running?running->label:"");
     cJSON_AddNumberToObject(json,"max_bytes",CLAWPAL_OTA_MAX_BYTES);
+    cJSON_AddNumberToObject(json,"image_bytes",image_bytes(running));
+    unsigned slots,used;uint32_t bytes;buddy_plugins_usage(&slots,&used,&bytes);
+    cJSON *plugins=cJSON_AddObjectToObject(json,"plugins");
+    cJSON_AddNumberToObject(plugins,"slots",slots);cJSON_AddNumberToObject(plugins,"used",used);
+    cJSON_AddNumberToObject(plugins,"bytes",bytes);cJSON_AddNumberToObject(plugins,"capacity",(double)slots*BUDDY_PLUGIN_PACKAGE_MAX);
     char *body=cJSON_PrintUnformatted(json);cJSON_Delete(json);
     if(!body)return ESP_ERR_NO_MEM;
     httpd_resp_set_type(request,"application/json");httpd_resp_set_hdr(request,"Cache-Control","no-store");

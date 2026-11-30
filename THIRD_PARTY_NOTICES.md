@@ -118,6 +118,11 @@ display's Lyrics view, the Media settings and the companion About page.
   [CC BY 4.0](LICENSES/CC-BY-4.0.txt). https://fontawesome.com/license/free
 - **Espressif touch components**: esp_lcd_touch 1.1.2, GT911 1.1.1~1;
   Apache-2.0. Source and license notices are in vendor/components.
+- **Espressif ELF loader 2.1.0** (espressif/elf_loader, esp-iot-solution commit
+  `cc06c1c383ba78f913596a176a4513c07657ede5`): Apache-2.0, source and license in
+  vendor/components/espressif__elf_loader. It loads the display's native plugins. The vendored
+  copy drops the upstream tests and build helpers, and its CMakeLists.txt defines the version
+  itself instead of through espressif/cmake_utilities.
 - **Waveshare display / Espressif LVGL port**: original source notices retained
   in firmware/components/board; CC0-1.0 and Apache-2.0.
   [Upstream demo archive](https://files.waveshare.com/wiki/ESP32-S3-Touch-LCD-4.3B/ESP32-S3-Touch-LCD-4.3B-BOX-Demo.zip),

@@ -1,0 +1,2 @@
+{"id": "crashtest", "name": "Crash test", "version": "1.0.0", "author": "ClawPal tests", "sources": ["crash.c"],
+ "strings": {"en": {"description": "Crashes the display on purpose"}}}

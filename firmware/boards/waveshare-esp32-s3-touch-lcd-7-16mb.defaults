@@ -64,3 +64,13 @@ CONFIG_SECURE_BOOT_BUILD_SIGNED_BINARIES=n
 # /coredump report it. Displays whose partition table predates it keep running without one.
 CONFIG_ESP_COREDUMP_ENABLE_TO_FLASH=y
 CONFIG_ESP_COREDUMP_DATA_FORMAT_ELF=y
+
+# Native plugins (docs/PLUGINS.md): elf_loader maps plugin code into PSRAM. Plugins resolve only
+# the symbols ClawPal exports in its versioned API (plugins/buddy_plugin_api.c), not the
+# loader's own libc and ESP-IDF tables, so the API is exactly what the SDK documents.
+CONFIG_ELF_LOADER=y
+CONFIG_ELF_LOADER_LOAD_PSRAM=y
+CONFIG_ELF_LOADER_LIBC_SYMBOLS=n
+CONFIG_ELF_LOADER_ESPIDF_SYMBOLS=n
+CONFIG_ELF_LOADER_CUSTOMER_SYMBOLS=n
+CONFIG_ELF_LOADER_NUMBER_SYMBOLS=2

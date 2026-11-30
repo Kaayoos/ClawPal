@@ -1,0 +1,48 @@
+{
+  "id": "hello",
+  "name": "Hello",
+  "version": "1.0.0",
+  "author": "ClawPal examples",
+  "sources": ["hello.c"],
+  "permissions": ["network", "storage", "settings"],
+  "domains": [{"host": "api.github.com", "why": "One line of GitHub's zen when you ask for it"}],
+  "icon": {
+    "boxes": [[16, 26, 68, 48, 10]],
+    "lines": [[30, 40, 30, 60], [44, 40, 44, 60], [30, 50, 44, 50], [56, 40, 56, 60], [56, 60, 70, 60], [36, 74, 64, 74]]
+  },
+  "settings": [
+    {"key": "wave", "type": "choice", "label": {"en": "How the letters move", "pl": "Ruch liter"},
+     "choices": [{"value": "still", "label": {"en": "Still", "pl": "Bez ruchu"}},
+                 {"value": "gentle", "label": {"en": "Gentle wave", "pl": "Łagodna fala"}},
+                 {"value": "lively", "label": {"en": "Lively wave", "pl": "Żywa fala"}}],
+     "default": "gentle"},
+    {"key": "fetch_on_open", "type": "switch", "label": {"en": "Fetch a line when the app opens", "pl": "Pobieraj zdanie po otwarciu"},
+     "default": true}
+  ],
+  "strings": {
+    "en": {
+      "description": "An example plugin: pixels, a counter and a line from the web",
+      "taps": "taps, kept on this display",
+      "tap": "Tap",
+      "fetch": "Fetch",
+      "fetching": "Fetching...",
+      "from_github": "A line from GitHub",
+      "press_fetch": "Press Fetch for a line from the web.",
+      "offline": "No Wi-Fi right now.",
+      "failed": "Couldn't fetch a line. Try again.",
+      "status_taps": "Tapped %lu times"
+    },
+    "pl": {
+      "description": "Przykładowa wtyczka: piksele, licznik i zdanie z sieci",
+      "taps": "dotknięć, zapisanych na wyświetlaczu",
+      "tap": "Dotknij",
+      "fetch": "Pobierz",
+      "fetching": "Pobieram...",
+      "from_github": "Zdanie z GitHuba",
+      "press_fetch": "Naciśnij Pobierz, aby wczytać zdanie z sieci.",
+      "offline": "Brak Wi-Fi.",
+      "failed": "Nie udało się pobrać. Spróbuj ponownie.",
+      "status_taps": "Dotknięto %lu razy"
+    }
+  }
+}
