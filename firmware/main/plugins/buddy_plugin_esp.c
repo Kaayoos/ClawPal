@@ -180,11 +180,19 @@ static bool hash_range(unsigned slot, uint32_t offset, uint32_t length, uint8_t 
     return ok;
 }
 
-/* The catalog's public keys (docs/PLUGINS.md). None is set yet: until the owner makes the
- * production key, every plugin is unverified and needs a Trust tap on the display. The host tests
- * check the signature code with their own test key. */
-static const uint8_t (*const catalog_keys)[65] = NULL;
-static const unsigned catalog_key_count = 0;
+/* The catalog's public keys (docs/PLUGINS.md): uncompressed P-256 points, 04 || X || Y. A plugin
+ * signed by one of them is verified and needs no Trust tap. Add a key here to rotate; keep the old
+ * one until every catalog plugin is re-signed. The host tests use their own test key. */
+static const uint8_t catalog_keys[][65] = {
+    /* clawpal-plugin-catalog, created 2026-11-30 */
+    {
+     0x04, 0x39, 0x63, 0xaa, 0x33, 0x47, 0x03, 0x0b, 0x5d, 0x8f, 0x62, 0x75, 0x01,
+     0xca, 0x7e, 0x31, 0x85, 0x3e, 0x7b, 0xcf, 0xd2, 0xee, 0x67, 0x7f, 0xd2, 0x21,
+     0xba, 0x84, 0xd6, 0x12, 0x89, 0x0b, 0x3c, 0x22, 0x5b, 0x31, 0xd6, 0xa6, 0xa5,
+     0x82, 0xd4, 0x7f, 0x1a, 0x34, 0x50, 0x2f, 0x44, 0x4a, 0x51, 0x02, 0x73, 0x0c,
+     0xcc, 0x02, 0xb4, 0x69, 0x18, 0xbd, 0x5a, 0xca, 0xb2, 0x6e, 0x43, 0x74, 0xf6},
+};
+static const unsigned catalog_key_count = sizeof(catalog_keys) / sizeof(catalog_keys[0]);
 
 buddy_plugin_error_t bp_slot_commit(unsigned slot, uint32_t total, buddy_plugin_manifest_t *manifest, bool *verified)
 {
