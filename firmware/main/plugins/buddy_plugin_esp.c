@@ -7,8 +7,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <time.h>
 #include "board.h"
+#include "buddy_app.h"
 #include "buddy_plugin_backend.h"
 #include "buddy_plugin_host.h"
 #include "cJSON.h"
@@ -38,7 +40,7 @@ lv_anim_t *buddy_plugin_anim_start(const lv_anim_t *anim);
 #define HELPERS(X) X(__divdi3) X(__udivdi3) X(__moddi3) X(__umoddi3) X(__ashldi3) X(__ashrdi3) X(__lshrdi3) X(__muldi3) \
     X(__divsf3) X(__adddf3) X(__subdf3) X(__muldf3) X(__divdf3) X(__floatsidf) X(__floatunsidf) X(__floatdidf) X(__fixdfsi) \
     X(__fixunsdfsi) X(__fixdfdi) X(__extendsfdf2) X(__truncdfsf2) X(__eqdf2) X(__nedf2) X(__ltdf2) X(__ledf2) X(__gtdf2) \
-    X(__gedf2) X(__floatdisf) X(__fixsfdi) X(__floatundisf)
+    X(__gedf2) X(__floatdisf) X(__fixsfdi) X(__floatundisf) X(__floatundidf) X(__fixunsdfdi) X(__unorddf2) X(__negdf2)     X(__fixunssfdi) X(__popcountsi2)
 #define DECLARE_HELPER(name) extern void name(void);
 HELPERS(DECLARE_HELPER)
 
@@ -485,6 +487,12 @@ static void http_task(void *arg)
     free(job);
     s_http_busy = false;
     vTaskDelete(NULL);
+}
+
+bool bp_network_up(void)
+{
+    buddy_connection_state_t state = buddy_ui_env()->connection;
+    return state == BUDDY_WIFI_READY || state == BUDDY_PC_CONNECTED || state == BUDDY_PC_OFFLINE;
 }
 
 int bp_http_get(unsigned slot, uint32_t generation, const char *url, size_t max_bytes)

@@ -40,6 +40,11 @@
 #define BUDDY_PLUGIN_KEY_MAX       15u /* storage keys are 1 to 15 letters, digits or _ */
 #define BUDDY_PLUGIN_TEXT_MAX      64u /* the longest text setting */
 #define BUDDY_PLUGIN_NO_TEXT       0xffffu
+/* What the author says the plugin uses ("permissions") and where it connects ("domains"). The
+ * display doesn't enforce them; the PC app shows them before installing and in the details. */
+#define BUDDY_PLUGIN_PERMISSIONS   8u
+#define BUDDY_PLUGIN_DOMAINS       8u
+#define BUDDY_PLUGIN_HOST_MAX      63u
 
 typedef enum {
     BUDDY_PLUGIN_OK = 0,
@@ -102,6 +107,9 @@ typedef struct {
     uint16_t string_key[BUDDY_PLUGIN_LANGUAGES][BUDDY_PLUGIN_STRINGS], string_value[BUDDY_PLUGIN_LANGUAGES][BUDDY_PLUGIN_STRINGS];
     uint8_t setting_count;
     buddy_plugin_setting_t settings[BUDDY_PLUGIN_SETTINGS];
+    uint8_t permission_count, domain_count;
+    uint16_t permission[BUDDY_PLUGIN_PERMISSIONS];                     /* pool offsets */
+    uint16_t domain_host[BUDDY_PLUGIN_DOMAINS], domain_why[BUDDY_PLUGIN_DOMAINS];
     uint16_t pool_used;
     char pool[BUDDY_PLUGIN_MANIFEST_MAX];
 } buddy_plugin_manifest_t;

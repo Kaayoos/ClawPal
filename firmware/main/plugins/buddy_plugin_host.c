@@ -370,12 +370,16 @@ static void start(unsigned slot)
 
 /* ---- The slots' hooks ---- */
 static void arm_notice(void);
+static void preload_tick(lv_timer_t *timer);
 
 static lv_obj_t *slot_create(unsigned slot, lv_obj_t *screen)
 {
     bool first = !host.screen;
     host.screen = screen;
-    if (first) arm_notice();
+    if (first) {
+        arm_notice();
+        lv_timer_create(preload_tick, 2500, NULL);
+    }
     slot_t *s = &host.slots[slot];
     s->page = kit_box(screen, 0, 0, BOARD_DISPLAY_WIDTH, BOARD_DISPLAY_HEIGHT - 44);
     lv_obj_add_flag(s->page, LV_OBJ_FLAG_HIDDEN);
@@ -419,6 +423,29 @@ static void notice_tick(lv_timer_t *timer)
 static void arm_notice(void)
 {
     if (host.crashed_slot >= 0 && host.screen) lv_timer_create(notice_tick, 500, NULL);
+}
+
+/* A plugin whose manifest says "autoload" can only ask to open once it runs, so a trusted one
+ * that is switched on loads a few seconds after the start screen, without showing, instead of
+ * waiting for the user to open it. It loads under the same crash watch as when opened: a crash
+ * turns it off at the next start. Checked again every few seconds for plugins trusted, installed
+ * or switched back on since. */
+static void preload_tick(lv_timer_t *timer)
+{
+    static uint8_t settled;
+    (void)timer;
+    if (buddy_ui_env()->startup) { settled = 0; return; }
+    if (settled < 2) { ++settled; return; }
+    for (unsigned i = 0; i < host.count; ++i) {
+        slot_t *s = &host.slots[i];
+        if (!filled(i) || !s->manifest->autoload || s->created || !s->trusted || s->off || s->error != BUDDY_PLUGIN_OK) continue;
+        if (!load(i)) { buddy_ui_refresh_status(); continue; }
+        s->created = true;
+        CALL(i, create, s->page);
+        CALL(i, theme);
+        ESP_LOGI(TAG, "%s started in the background (autoload)", s->manifest->id);
+        buddy_ui_refresh_status();
+    }
 }
 static void slot_update(unsigned slot) { if (host.slots[slot].created) CALL(slot, update); }
 
@@ -815,6 +842,19 @@ bool buddy_plugins_describe(char *out, size_t size)
             if (k) put(&j, ",");
             put_setting(&j, i, &m->settings[k]);
         }
+        put(&j, "],\"permissions\":[");
+        for (unsigned k = 0; k < m->permission_count; ++k) {
+            if (k) put(&j, ",");
+            put_string(&j, m->pool + m->permission[k]);
+        }
+        put(&j, "],\"domains\":[");
+        for (unsigned k = 0; k < m->domain_count; ++k) {
+            put(&j, "%s{\"host\":", k ? "," : "");
+            put_string(&j, m->pool + m->domain_host[k]);
+            put(&j, ",\"why\":");
+            put_string(&j, m->pool + m->domain_why[k]);
+            put(&j, "}");
+        }
         put(&j, "]}");
         first = false;
     }
@@ -949,10 +989,26 @@ const char *cp_language(void) { return buddy_language_code(); }
 int64_t cp_wall_clock(void) { return kit_wall_clock(); }
 uint32_t cp_millis(void) { return lv_tick_get(); }
 bool cp_pc_connected(void) { return buddy_ui_pc_fresh(); }
-bool cp_wifi_connected(void)
+bool cp_wifi_connected(void) { return bp_network_up(); }
+
+/* ---- API 1.1 ---- */
+bool cp_location(cp_location_t *out)
 {
-    buddy_connection_state_t state = buddy_ui_env()->connection;
-    return state == BUDDY_WIFI_READY || state == BUDDY_PC_CONNECTED || state == BUDDY_PC_OFFLINE;
+    if (!out) return false;
+    memset(out, 0, sizeof(*out));
+    const buddy_settings_t *settings = buddy_ui_env()->settings;
+    /* A place is set once it has a name: the PC app sends the name with its coordinates. */
+    if (!settings || !settings->city[0]) return false;
+    snprintf(out->name, sizeof(out->name), "%s", settings->city);
+    out->latitude = settings->latitude;
+    out->longitude = settings->longitude;
+    return true;
+}
+
+bool cp_clock_24h(void)
+{
+    const buddy_settings_t *settings = buddy_ui_env()->settings;
+    return !settings || settings->use_24h;
 }
 uint32_t cp_random(void) { return esp_random(); }
 void cp_log(const char *format, ...)

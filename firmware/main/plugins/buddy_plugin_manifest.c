@@ -215,6 +215,36 @@ static bool settings(const cJSON *array, buddy_plugin_manifest_t *m)
     return true;
 }
 
+/* "permissions": up to 8 words of a-z and _; "domains": up to 8 {"host", "why"}. */
+static bool declarations(const cJSON *root, buddy_plugin_manifest_t *m)
+{
+    const cJSON *list = cJSON_GetObjectItemCaseSensitive(root, "permissions"), *item;
+    if (list) {
+        if (!cJSON_IsArray(list) || cJSON_GetArraySize(list) > (int)BUDDY_PLUGIN_PERMISSIONS) return false;
+        cJSON_ArrayForEach(item, list) {
+            const char *word = cJSON_GetStringValue(item);
+            if (!word || !string_key_valid(word) || strlen(word) > 15) return false;
+            for (unsigned i = 0; i < m->permission_count; ++i) if (!strcmp(m->pool + m->permission[i], word)) return false;
+            if (!pool_add(m, word, &m->permission[m->permission_count])) return false;
+            m->permission_count++;
+        }
+    }
+    list = cJSON_GetObjectItemCaseSensitive(root, "domains");
+    if (list) {
+        if (!cJSON_IsArray(list) || cJSON_GetArraySize(list) > (int)BUDDY_PLUGIN_DOMAINS) return false;
+        cJSON_ArrayForEach(item, list) {
+            char host[BUDDY_PLUGIN_HOST_MAX + 1], why[BUDDY_PLUGIN_STRING_MAX + 1];
+            if (!cJSON_IsObject(item) || !text(item, "host", host, sizeof(host), true) || !text(item, "why", why, sizeof(why), false)) return false;
+            for (const char *c = host; *c; ++c)
+                if (!((*c >= 'a' && *c <= 'z') || (*c >= '0' && *c <= '9') || *c == '.' || *c == '-' || (*c == '*' && c == host))) return false;
+            unsigned n = m->domain_count;
+            if (!pool_add(m, host, &m->domain_host[n]) || !pool_add(m, why, &m->domain_why[n])) return false;
+            m->domain_count = (uint8_t)(n + 1);
+        }
+    }
+    return true;
+}
+
 buddy_plugin_error_t buddy_plugin_values_parse(const buddy_plugin_manifest_t *manifest, const char *json, size_t length, buddy_plugin_values_t *out)
 {
     if (!manifest || !json || !out || length < 2 || length > 2048) return BUDDY_PLUGIN_ERR_SETTINGS;
@@ -286,6 +316,7 @@ buddy_plugin_error_t buddy_plugin_manifest_parse(const char *json, size_t length
          shapes(cJSON_GetObjectItemCaseSensitive(icon, "boxes"), BUDDY_PLUGIN_ICON_BOXES, 5, &out->boxes[0][0], &out->icon_boxes);
     ok = ok && strings(cJSON_GetObjectItemCaseSensitive(root, "strings"), out);
     ok = ok && settings(cJSON_GetObjectItemCaseSensitive(root, "settings"), out);
+    ok = ok && declarations(root, out);
     cJSON_Delete(root);
     if (!ok) { memset(out, 0, sizeof(*out)); return BUDDY_PLUGIN_ERR_MANIFEST; }
     snprintf(out->key, sizeof(out->key), "p_%s", out->id);

@@ -1,25 +1,31 @@
 #pragma once
-/* The ClawPal plugin SDK, API 1.0 (docs/PLUGINS.md).
+/* The ClawPal plugin SDK, API 1.1 (docs/PLUGINS.md, API.md).
  *
  * A plugin is one C app compiled into an ELF that the display loads from its own flash. It calls
  * LVGL and the cp_* functions below like any built-in app; the display links each call by name
  * to the function it exports for this API version (clawpal_exports.h lists every one). A call
  * the display doesn't export makes it refuse the plugin with the function's name, so build with
- * scripts/plugin.py, which checks before packaging.
+ * plugin.py, which checks before packaging.
  *
  * Every board is an ESP32-S3, so one build runs on all of them: read the screen size and lay the
  * page out for it. Colours come from the look the user picked (cp_color), never fixed values.
  *
  * Versions: CLAWPAL_API_MAJOR changes only when something exported changes or goes away; a
  * display refuses a plugin built for another major. CLAWPAL_API_MINOR grows when exports are
- * added; a display refuses a plugin built for a newer minor than it has. */
+ * added; a display refuses a plugin built for a newer minor than it has. plugin.py stamps each
+ * package with the oldest minor that has everything the plugin calls, so a plugin that needs
+ * nothing new still runs on displays with an older minor. */
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 #include "lvgl.h"
 
 #define CLAWPAL_API_MAJOR 1
-#define CLAWPAL_API_MINOR 0
+#define CLAWPAL_API_MINOR 1
+/* The minor this plugin is built for: plugin.py sets it to the oldest one it needs. */
+#ifndef CLAWPAL_PLUGIN_API_MINOR
+#define CLAWPAL_PLUGIN_API_MINOR CLAWPAL_API_MINOR
+#endif
 
 #ifdef __cplusplus
 extern "C" {
@@ -48,7 +54,8 @@ typedef struct {
      * `page`; the display deletes the page, the plugin's timers and its animations itself. */
     void (*destroy)(void);
     /* Opening by itself, for plugins whose manifest says "autoload": true: the plugin has
-     * something to show now. */
+     * something to show now. A trusted autoload plugin is created (hidden) a few seconds after
+     * the display starts, so this is asked without the user opening it first. */
     bool (*wants_screen)(void);
 } cp_app_t;
 
@@ -58,7 +65,17 @@ int cp_register(const cp_app_t *app);
  * The API word lives in 4-byte-aligned read-only data, which also keeps the plugin's .rodata
  * aligned: elf_loader 2.1.0 rounds .text up to 4 bytes when it maps addresses, and would send a
  * string that starts right after unaligned code to the instruction bus. */
-#define CLAWPAL_PLUGIN(app_)                                                                         static const volatile uint32_t clawpal_plugin_api __attribute__((aligned(4))) =                     (CLAWPAL_API_MAJOR << 8) | CLAWPAL_API_MINOR;                                                int clawpal_plugin_main(int argc, char **argv)                                                   {                                                                                                    (void)argc; (void)argv;                                                                          (app_).size = sizeof(cp_app_t);                                                                  (app_).api_major = (uint8_t)(clawpal_plugin_api >> 8);                                           (app_).api_minor = (uint8_t)clawpal_plugin_api;                                                  return cp_register(&(app_));                                                                 }
+#define CLAWPAL_PLUGIN(app_)                                                         \
+    static const volatile uint32_t clawpal_plugin_api __attribute__((aligned(4))) =  \
+        (CLAWPAL_API_MAJOR << 8) | CLAWPAL_PLUGIN_API_MINOR;                         \
+    int clawpal_plugin_main(int argc, char **argv)                                   \
+    {                                                                                \
+        (void)argc; (void)argv;                                                      \
+        (app_).size = sizeof(cp_app_t);                                              \
+        (app_).api_major = (uint8_t)(clawpal_plugin_api >> 8);                       \
+        (app_).api_minor = (uint8_t)clawpal_plugin_api;                              \
+        return cp_register(&(app_));                                                 \
+    }
 
 /* ---- The screen ---- */
 int cp_screen_width(void);
@@ -134,6 +151,31 @@ typedef void (*cp_http_done_t)(int status, const char *body, size_t length, void
 /* GET `url` (http:// or https://, verified against the display's certificate bundle). Returns 0
  * when started, or a negative CP_HTTP_* error without calling `done`. One request at a time. */
 int cp_http_get(const char *url, size_t max_bytes, cp_http_done_t done, void *user);
+
+/* ==== Added in API 1.1 ==== */
+
+/* ---- The display's place and clock preference (Settings > Clock & weather in the PC app) ---- */
+typedef struct {
+    char name[64];              /* the place's name as the user chose it, e.g. "Warsaw" */
+    double latitude, longitude; /* degrees; north and east are positive */
+} cp_location_t;
+/* The place Weather uses. False, with `out` emptied, when the user hasn't set one. */
+bool cp_location(cp_location_t *out);
+/* Whether the user wants 24-hour times ("14:05") rather than 12-hour ones ("2:05"). */
+bool cp_clock_24h(void);
+
+/* ---- Small JSON reading, for replies to cp_http_get ----
+ * `path` names a value inside `json` (`length` bytes, no terminating NUL needed): object keys
+ * and array indexes separated by dots, e.g. "iss_position.latitude" or "results.0.name"; an
+ * empty path is the whole document. Each call reads the text afresh, so keep replies small. A
+ * malformed document reads as having no values. */
+bool cp_json_number(const char *json, size_t length, const char *path, double *out);
+/* A string value, unescaped into `out` (always terminated). False when it is not a string or
+ * doesn't fit. */
+bool cp_json_text(const char *json, size_t length, const char *path, char *out, size_t size);
+bool cp_json_bool(const char *json, size_t length, const char *path, bool *out);
+/* How many members an object, or elements an array, has; -1 when the path is neither. */
+int cp_json_count(const char *json, size_t length, const char *path);
 
 #ifdef __cplusplus
 }

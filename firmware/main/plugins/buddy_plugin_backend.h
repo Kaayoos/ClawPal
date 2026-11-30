@@ -39,6 +39,9 @@ int bp_store_get(unsigned slot, const char *key, void *buffer, size_t size);
 bool bp_store_set(unsigned slot, const char *key, const void *value, size_t length);
 bool bp_store_erase(unsigned slot, const char *key);
 
+/* Whether the display's Wi-Fi is up (cp_wifi_connected); the simulator can turn it off. */
+bool bp_network_up(void);
+
 /* Starts a GET; the platform later calls buddy_plugin_http_done with the UI lock held. */
 int bp_http_get(unsigned slot, uint32_t generation, const char *url, size_t max_bytes);
 void buddy_plugin_http_done(unsigned slot, uint32_t generation, int status, const char *body, size_t length);

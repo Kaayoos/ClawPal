@@ -54,6 +54,8 @@ static buddy_plugin_error_t plugin_values(const buddy_plugin_manifest_t *m, cons
 }
 
 /* The manifest's settings and the values the PC sends for them. */
+static void plugin_json_checks(void);
+
 static void plugin_setting_checks(void)
 {
     static buddy_plugin_manifest_t m;
@@ -122,6 +124,29 @@ static void plugin_setting_checks(void)
     for (int i = 0; i < 7; ++i) used += (size_t)snprintf(many + used, sizeof(many) - used, "%s{\"key\":\"s%d\",\"type\":\"switch\",\"label\":{\"en\":\"S\"}}", i ? "," : "", i);
     snprintf(many + used, sizeof(many) - used, "]}");
     check(plugin_parse_text(many) == BUDDY_PLUGIN_ERR_MANIFEST, "plugins: at most six settings");
+
+    /* What the author declares: permissions and domains, shown by the PC app. */
+    static const struct { const char *add, *name; bool ok; } declared[] = {
+        {"\"permissions\":[\"network\",\"storage\"],\"domains\":[{\"host\":\"api.wheretheiss.at\",\"why\":\"Where the ISS is\"},{\"host\":\"*.example.com\"}],",
+         "plugins: permissions and domains parse", true},
+        {"\"permissions\":[\"Network\"],", "plugins: permissions are lower-case words", false},
+        {"\"permissions\":[\"network\",\"network\"],", "plugins: permissions are not repeated", false},
+        {"\"permissions\":\"network\",", "plugins: permissions are a list", false},
+        {"\"domains\":[{\"host\":\"evil.com/path\"}],", "plugins: a domain is a host name only", false},
+        {"\"domains\":[{\"why\":\"x\"}],", "plugins: a domain names its host", false},
+        {"\"domains\":[{\"host\":\"a.*.com\"}],", "plugins: a wildcard only starts a host", false},
+    };
+    for (unsigned i = 0; i < sizeof(declared) / sizeof(declared[0]); ++i) {
+        char text[2048];
+        const char *at = strstr(plugin_json, "\"autoload\":");
+        snprintf(text, sizeof(text), "%.*s%s%s", (int)(at - plugin_json), plugin_json, declared[i].add, at);
+        bool ok = buddy_plugin_manifest_parse(text, strlen(text), 64, &m) == BUDDY_PLUGIN_OK;
+        if (ok && i == 0)
+            ok = m.permission_count == 2 && !strcmp(m.pool + m.permission[1], "storage") && m.domain_count == 2 &&
+                 !strcmp(m.pool + m.domain_host[0], "api.wheretheiss.at") && !strcmp(m.pool + m.domain_why[0], "Where the ISS is") &&
+                 !strcmp(m.pool + m.domain_why[1], "");
+        check(ok == declared[i].ok, declared[i].name);
+    }
 }
 
 static void plugin_checks(void)
@@ -245,6 +270,97 @@ static void plugin_checks(void)
     up = (buddy_plugin_upload_t){0};
     check(buddy_plugin_upload_chunk(&up, 100, 100, 1000) == BUDDY_PLUGIN_ERR_UPLOAD, "plugins: an upload starts at offset 0");
     plugin_setting_checks();
+    plugin_json_checks();
+}
+
+/* cp_json_* (buddy_plugin_json.c): the small JSON reader plugins get in API 1.1. */
+bool cp_json_number(const char *json, size_t length, const char *path, double *out);
+bool cp_json_text(const char *json, size_t length, const char *path, char *out, size_t size);
+bool cp_json_bool(const char *json, size_t length, const char *path, bool *out);
+int cp_json_count(const char *json, size_t length, const char *path);
+
+static void plugin_json_checks(void)
+{
+    static const char doc[] =
+        " {\"name\":\"iss\",\"latitude\":-12.5e1,\"visible\":true,\"none\":null,\"iss_position\":{\"latitude\":\"51.6\"},"
+        "\"crew\":[{\"name\":\"Zo\\u00eb \\ud83d\\ude80\"},{\"name\":\"Kim\"}],\"esc\":\"a\\\"b\\\\c\\/d\\n\",\"zero\":0,\"neg\":-0.5,\"empty\":{}} ";
+    const size_t n = sizeof(doc) - 1;
+    double d = 0;
+    bool b = false;
+    char text[64];
+    check(cp_json_number(doc, n, "latitude", &d) && d == -125.0 && cp_json_number(doc, n, "zero", &d) && d == 0 &&
+          cp_json_number(doc, n, "neg", &d) && d == -0.5, "json: numbers, with exponents and signs");
+    check(cp_json_text(doc, n, "name", text, sizeof(text)) && !strcmp(text, "iss") &&
+          cp_json_text(doc, n, "iss_position.latitude", text, sizeof(text)) && !strcmp(text, "51.6"),
+          "json: strings, and paths through objects");
+    check(cp_json_text(doc, n, "crew.0.name", text, sizeof(text)) && !strcmp(text, "Zo\xc3\xab \xf0\x9f\x9a\x80") &&
+          cp_json_text(doc, n, "crew.1.name", text, sizeof(text)) && !strcmp(text, "Kim"),
+          "json: array indexes, and \\u escapes with surrogate pairs become UTF-8");
+    check(cp_json_text(doc, n, "esc", text, sizeof(text)) && !strcmp(text, "a\"b\\c/d\n"), "json: the other escapes");
+    check(cp_json_bool(doc, n, "visible", &b) && b && !cp_json_bool(doc, n, "none", &b) && !cp_json_bool(doc, n, "name", &b),
+          "json: true and false, and nothing else, are booleans");
+    check(cp_json_count(doc, n, "crew") == 2 && cp_json_count(doc, n, "empty") == 0 && cp_json_count(doc, n, "") == 10 &&
+          cp_json_count(doc, n, "name") == -1, "json: counts of arrays and objects");
+    check(!cp_json_number(doc, n, "name", &d) && !cp_json_text(doc, n, "latitude", text, sizeof(text)) && text[0] == 0 &&
+          !cp_json_text(doc, n, "crew.2.name", text, sizeof(text)) && !cp_json_text(doc, n, "missing", text, sizeof(text)) &&
+          !cp_json_text(doc, n, "crew.x", text, sizeof(text)) && !cp_json_text(doc, n, "name.", text, sizeof(text)) &&
+          !cp_json_text(doc, n, ".name", text, sizeof(text)), "json: wrong types, missing values and bad paths read as nothing");
+    char small[3];
+    check(!cp_json_text(doc, n, "name", small, sizeof(small)) && small[0] == 0, "json: text that doesn't fit is refused, not cut");
+    static const char *const broken[] = {"{\"a\":1", "{\"a\":01}", "{\"a\":1,}", "[1 2]", "{\"a\":\"\\x\"}", "{\"a\":\"\\u0000\"}",
+                                         "{\"a\":\"\\ud83d\"}", "{\"a\":tru}", "{\"a\":1} x", "{a:1}", "", "\"\x01\""};
+    bool all = true;
+    for (unsigned i = 0; i < sizeof(broken) / sizeof(broken[0]); ++i)
+        all = all && !cp_json_number(broken[i], strlen(broken[i]), "a", &d) && cp_json_count(broken[i], strlen(broken[i]), "") == -1;
+    check(all, "json: a malformed document has no values");
+    char deep[200] = "";
+    for (int i = 0; i < 40; ++i) strcat(deep, "[");
+    for (int i = 0; i < 40; ++i) strcat(deep, "]");
+    check(cp_json_count(deep, strlen(deep), "") == -1, "json: nesting deeper than 32 is refused");
+    check(cp_json_number("{\"a\":7}xyz", 7, "a", &d) && d == 7, "json: only `length` bytes are read");
+}
+
+/* Mutated replies: the reader must not crash, overrun or hand back unterminated text. */
+static size_t plugin_json_fuzz(uint32_t *state, const char (*tokens)[10], size_t token_count)
+{
+    static const char seed[] = "{\"a\":[1,-2.5e3,{\"b\":\"x\\u00e9\\n\"}],\"c\":true,\"d\":{\"e\":null,\"f\":\"\\ud83d\\ude80\"}}";
+    char work[256];
+    size_t length = sizeof(seed) - 1;
+    memcpy(work, seed, length);
+    #define JNEXT() (*state ^= *state << 13, *state ^= *state >> 17, *state ^= *state << 5, *state)
+    for (unsigned edits = 1 + JNEXT() % 4; edits--;) {
+        size_t at = length ? JNEXT() % length : 0;
+        switch (JNEXT() % 4) {
+        case 0: work[at] ^= (char)(1u << (JNEXT() % 8)); break;
+        case 1: if (length) { memmove(work + at, work + at + 1, length - at - 1); --length; } break;
+        case 2: {
+            const char *token = tokens[JNEXT() % token_count];
+            size_t size = strlen(token);
+            if (length + size < sizeof(work)) { memmove(work + at + size, work + at, length - at); memcpy(work + at, token, size); length += size; }
+            break;
+        }
+        default: work[at] = (char)(JNEXT() & 0xff); break;
+        }
+    }
+    #undef JNEXT
+    char *input = malloc(length ? length : 1);
+    if (!input) exit(2);
+    memcpy(input, work, length);
+    static const char *const paths[] = {"", "a", "a.0", "a.2.b", "c", "d.e", "d.f", "a.9", "zz"};
+    size_t found = 0;
+    for (unsigned i = 0; i < sizeof(paths) / sizeof(paths[0]); ++i) {
+        double d;
+        bool b;
+        char text[8];
+        memset(text, 0x55, sizeof(text));
+        found += cp_json_number(input, length, paths[i], &d);
+        found += cp_json_bool(input, length, paths[i], &b);
+        if (cp_json_text(input, length, paths[i], text, sizeof(text))) ++found;
+        if (!memchr(text, 0, sizeof(text))) { check(false, "json: fuzz left text unterminated"); exit(1); }
+        (void)cp_json_count(input, length, paths[i]);
+    }
+    free(input);
+    return found;
 }
 
 /* Mutated manifests and package headers: the parsers must neither crash nor accept garbage that
@@ -255,7 +371,7 @@ static void plugin_fuzz(unsigned iterations)
     #define PNEXT() (state ^= state << 13, state ^= state >> 17, state ^= state << 5, state)
     static const char tokens[][10] = {"{", "}", "[", "]", "\"", "\\", ":", ",", "null", "true", "-1", "1e999", "\\u0000", "\xc3", "\xff", "\"en\"", "255"};
     size_t length0 = plugin_make_manifest(NULL);
-    size_t accepted = 0, values_accepted = 0;
+    size_t accepted = 0, values_accepted = 0, json_found = 0;
     static buddy_plugin_manifest_t m;
     for (unsigned n = 0; n < iterations; ++n) {
         char work[2304];
@@ -339,6 +455,7 @@ static void plugin_fuzz(unsigned iterations)
                     }
             }
         }
+        json_found += plugin_json_fuzz(&state, tokens, sizeof(tokens) / sizeof(tokens[0]));
         /* A random header must be refused or describe lengths that add up and fit a slot. */
         uint8_t header[BUDDY_PLUGIN_HEADER_SIZE];
         memcpy(header, BUDDY_PLUGIN_MAGIC, 8);
@@ -355,5 +472,6 @@ static void plugin_fuzz(unsigned iterations)
     char name[96];
     snprintf(name, sizeof(name), "plugins: %u mutated manifests and headers survived (%zu manifests accepted)", iterations, accepted);
     check(true, name);
-    printf("plugin fuzz: %u inputs, %zu manifests and %zu setting values accepted\n", iterations, accepted, values_accepted);
+    printf("plugin fuzz: %u inputs, %zu manifests, %zu setting values and %zu JSON values accepted\n", iterations, accepted, values_accepted,
+           json_found);
 }
