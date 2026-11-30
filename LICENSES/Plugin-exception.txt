@@ -1,0 +1,39 @@
+ClawPal plugin exception (additional permission under GPLv3 section 7)
+
+Copyright (c) 2026 MinimalPulse and contributors.
+
+Definitions
+
+"Plugin API" means the material in the plugins/sdk directory of ClawPal, as
+published in an official ClawPal release or its SDK archive: the header files
+(including include/clawpal_plugin.h and clawpal_exports.h), the project
+template in plugins/sdk/template, and the build and install tool plugin.py.
+
+A "Plugin" is a program that ClawPal firmware loads and runs through its plugin
+loader, and that uses ClawPal only through the Plugin API.
+
+Permission
+
+As a special exception, the copyright holders of ClawPal give you permission
+to compile a Plugin against the Plugin API, to start it from the project
+template, to have ClawPal firmware load and link it at run time, and to
+convey the resulting Plugin, in source or object form, under terms of your
+choice. This holds even though the Plugin API is otherwise licensed under
+GPLv3.
+
+Limits
+
+This exception does not cover:
+
+  - ClawPal itself, its firmware or its companion, or modified versions of
+    them. They remain under GPLv3.
+  - Code copied or derived from ClawPal into a Plugin, other than the Plugin
+    API's headers and project template.
+  - Third-party material a Plugin uses, such as LVGL (MIT) or cJSON (MIT),
+    which keeps its own licence.
+
+The terms a Plugin's author chooses apply to that Plugin only. Catalogs and
+other distributors may set their own rules about which licences they accept.
+
+You may remove this additional permission from your version as GPLv3 allows.
+This permission grants no trademark rights and creates no warranty.

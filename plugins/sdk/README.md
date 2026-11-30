@@ -14,6 +14,13 @@ Everything needed to write, build and install a native plugin for a ClawPal disp
 | `cjson/` | cJSON's header as the firmware has it (MIT), for `#include "cJSON.h"` |
 | `lvgl/` | (SDK zip only) LVGL 8.4's headers, with its licence |
 | `examples/hello/` | (SDK zip only; in the source tree it is `plugins/examples/hello`) |
+| `LICENSE`, `LICENSE-plugin-exception.txt` | (SDK zip only) GPLv3, and the exception that lets your plugin use any licence |
+
+## Licence
+
+The SDK is GPLv3 with the [plugin exception](../../LICENSES/Plugin-exception.txt): a plugin that
+uses ClawPal only through this SDK may be released under any licence you choose. See
+[docs/PLUGINS.md](../../docs/PLUGINS.md#licence-of-plugins).
 
 ## Quick start
 

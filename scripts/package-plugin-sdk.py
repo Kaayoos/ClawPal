@@ -29,6 +29,8 @@ def files():
     """(path in the zip, source file) for everything the SDK holds."""
     yield "plugin.py", SDK / "plugin.py"
     yield "README.md", SDK / "README.md"
+    yield "LICENSE", ROOT / "LICENSE"
+    yield "LICENSE-plugin-exception.txt", ROOT / "LICENSES/Plugin-exception.txt"
     yield "API.md", SDK / "API.md"
     yield "clawpal_exports.h", SDK / "clawpal_exports.h"
     for header in sorted((SDK / "include").glob("*.h")):

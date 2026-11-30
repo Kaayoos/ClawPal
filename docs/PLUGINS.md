@@ -318,15 +318,16 @@ instruction-bus address and fault when read; `CLAWPAL_PLUGIN` keeps `.rodata` al
 `plugin.py` refuses a layout that would trip it. The upstream report is ready to file:
 [upstream/elf-loader-text-rounding.md](upstream/elf-loader-text-rounding.md).
 
-## Open question: the SDK's licence
+## Licence of plugins
 
-ClawPal is GPLv3, and so today are the SDK's headers (`clawpal_plugin.h`, the export list, the
-template) that every plugin compiles against and the firmware it links to when it loads. Whether
-a plugin under another licence (MIT, like ISS Tracker in the catalog, or a closed one) may be
-built against them is not settled. Many GPL projects answer it with an explicit exception: a
-"plugin exception" that lets plugins using only the published API take any licence. Whether to
-add one, and its exact wording, is the owner's decision. Nothing in this repository changes
-licence until then.
+ClawPal is GPLv3, and so is the SDK every plugin compiles against. The
+[plugin exception](../LICENSES/Plugin-exception.txt) adds a permission under GPLv3 section 7: a
+plugin that uses ClawPal only through the published plugin API (the SDK's headers, its project
+template and `plugin.py`) may be released under any licence its author chooses, open or closed.
+ClawPal itself, its firmware and companion, and code copied from them beyond those headers and
+the template stay GPLv3. Libraries a plugin uses, such as LVGL and cJSON, keep their own licences.
+The [plugin catalog](https://github.com/Kaayoos/clawpal-plugins) accepts open-source plugins only;
+that is the catalog's rule, not the licence's.
 
 ## Space per board
 
